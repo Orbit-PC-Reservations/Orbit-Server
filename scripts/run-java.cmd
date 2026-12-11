@@ -15,6 +15,14 @@ if errorlevel 1 (
   exit /b 1
 )
 
+java -version 2>&1 | findstr /r /c:"version \"2[1-9]\." /c:"version \"[3-9][0-9]\." >nul
+if errorlevel 1 (
+  echo Java 21 or newer must be the active Java runtime on PATH.
+  echo Your computer may still be using Java 8. Reopen the terminal or fix PATH.
+  java -version
+  exit /b 1
+)
+
 if not exist target\classes mkdir target\classes
 if errorlevel 1 exit /b 1
 
