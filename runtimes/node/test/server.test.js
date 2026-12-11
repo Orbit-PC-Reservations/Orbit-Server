@@ -151,7 +151,15 @@ test("ORBIT local admin MVP", async t => {
   });
 });
 
-test.after(() => {
-  if (child && child.exitCode === null) child.kill();
-  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
+test.after(async () => {
+  // On Windows, deleting the SQLite test directory before the child process
+  // exits can fail with EPERM because the database file is still open.
+  if (child && child.exitCode === null) {
+    const exited = new Promise(resolve => child.once("exit", resolve));
+    child.kill();
+    await exited;
+  }
+  if (dataDir) {
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
