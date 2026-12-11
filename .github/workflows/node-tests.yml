@@ -1,0 +1,23 @@
+name: Node.js tests
+on:
+  push:
+    branches:
+      - main
+      - feature/guest-booking-foundation
+  pull_request:
+    branches:
+      - main
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check syntax
+        working-directory: runtimes/node
+        run: npm run check
+      - name: Run tests
+        working-directory: runtimes/node
+        run: npm test
