@@ -168,6 +168,29 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(passes.data[0].bookings_count, 1);
   });
 
+
+  await t.test("waitlist entries are promoted when a reservation is cancelled", async () => {
+    const users = await api("/api/users");
+    const computers = await api("/api/computers");
+    const available = computers.data.find(c => c.status === "online");
+    assert.ok(available, "an online computer is required");
+    const startsAt = new Date(Date.now() + 5 * 86400000).toISOString();
+    const endsAt = new Date(Date.now() + 5 * 86400000 + 3600000).toISOString();
+    const blocker = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[0].id, computerId: available.id, startsAt, endsAt }) });
+    assert.equal(blocker.response.status, 201);
+    const queued = await api("/api/queue", { method: "POST", body: JSON.stringify({ userId: users.data[1].id, computerId: available.id, startsAt, endsAt }) });
+    assert.equal(queued.response.status, 201);
+    assert.equal(queued.data.status, "waiting");
+    const queueBefore = await api("/api/queue");
+    assert.equal(queueBefore.data.find(q => q.id === queued.data.id).status, "waiting");
+    const cancelled = await api("/api/reservations/" + blocker.data.id, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) });
+    assert.equal(cancelled.response.status, 200);
+    const queueAfter = await api("/api/queue");
+    const promoted = queueAfter.data.find(q => q.id === queued.data.id);
+    assert.equal(promoted.status, "promoted");
+    assert.ok(promoted.reservation_id);
+  });
+
   await t.test("unauthenticated requests are rejected", async () => {
     const response = await fetch(baseUrl + "/api/dashboard");
     assert.equal(response.status, 401);
