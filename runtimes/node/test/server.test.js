@@ -123,6 +123,28 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(end.response.status, 200);
   });
 
+
+  await t.test("guest passes allow public bookings without admin sign-in", async () => {
+    const pass = await api("/api/guest-passes", { method: "POST", body: JSON.stringify({ guestName: "Guest Tester", expiresInHours: 24, maxBookings: 1 }) });
+    assert.equal(pass.response.status, 201);
+    assert.equal(typeof pass.data.code, "string");
+    const computer = await api("/api/computers", { method: "POST", body: JSON.stringify({ name: "GUEST-PC", status: "online", location: "Lobby" }) });
+    assert.equal(computer.response.status, 201);
+    const startsAt = new Date(Date.now() + 2 * 86400000).toISOString();
+    const endsAt = new Date(Date.now() + 2 * 86400000 + 3600000).toISOString();
+    const booking = await fetch(baseUrl + "/api/guest/reservations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: pass.data.code, guestName: "Guest Tester", computerId: computer.data.id, startsAt, endsAt }) });
+    assert.equal(booking.status, 201);
+    const result = await booking.json();
+    assert.equal(result.computer.name, "GUEST-PC");
+    const nextStart = new Date(Date.now() + 3 * 86400000).toISOString();
+    const nextEnd = new Date(Date.now() + 3 * 86400000 + 3600000).toISOString();
+    const reused = await fetch(baseUrl + "/api/guest/reservations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: pass.data.code, guestName: "Guest Tester", computerId: computer.data.id, startsAt: nextStart, endsAt: nextEnd }) });
+    assert.equal(reused.status, 409);
+    const passes = await api("/api/guest-passes");
+    assert.equal(passes.data.length, 1);
+    assert.equal(passes.data[0].bookings_count, 1);
+  });
+
   await t.test("unauthenticated requests are rejected", async () => {
     const response = await fetch(baseUrl + "/api/dashboard");
     assert.equal(response.status, 401);
