@@ -315,6 +315,18 @@ test("ORBIT local admin MVP", async t => {
     assert.ok(started.expiresAt);
     const current = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
     assert.equal((await current.json()).session.id, started.sessionId);
+    const suspendUser = await api("/api/users/" + user.id + "/policy", {
+      method: "PATCH", body: JSON.stringify({ suspended: true, suspensionReason: "Session enforcement test" })
+    });
+    assert.equal(suspendUser.response.status, 200);
+    const afterSuspend = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
+    assert.equal((await afterSuspend.json()).session, null);
+    const endedSessions = await api("/api/sessions");
+    assert.equal(endedSessions.data.find(session => session.id === started.sessionId).status, "ended");
+    const restoreUser = await api("/api/users/" + user.id + "/policy", {
+      method: "PATCH", body: JSON.stringify({ suspended: false })
+    });
+    assert.equal(restoreUser.response.status, 200);
     const end = await fetch(baseUrl + "/api/device/session/end", {
       method: "POST", headers: deviceHeaders, body: JSON.stringify({ reason: "test" })
     });

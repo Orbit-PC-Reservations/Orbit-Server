@@ -232,6 +232,11 @@ async function route(req,res){
  if(suspended===null||!Number.isInteger(daily)||daily<1||daily>50||!Number.isInteger(minutes)||minutes<1||minutes>480)return fail(res,400,"Suspension must be true/false, daily bookings 1–50, and session limit 1–480 minutes.");
  const reason=b.suspensionReason===undefined?old.suspension_reason:(text(b.suspensionReason,250)?b.suspensionReason.trim():null);
  db.prepare("INSERT INTO user_policies(user_id,suspended,suspension_reason,max_bookings_per_day,max_session_minutes,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET suspended=excluded.suspended,suspension_reason=excluded.suspension_reason,max_bookings_per_day=excluded.max_bookings_per_day,max_session_minutes=excluded.max_session_minutes,updated_at=CURRENT_TIMESTAMP").run(n,suspended,reason,daily,minutes);
+ if(suspended){
+  db.prepare("UPDATE computer_sessions SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='active'").run(n);
+  db.prepare("DELETE FROM device_user_sessions WHERE user_id=?").run(n);
+ }
+
  audit(a.id,"user.policy","Updated access policy for user "+n);return send(res,200,{ok:true});
  }
 x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,400,"Invalid user ID.");if(m==="PATCH"){const b=await body(req),old=db.prepare("SELECT * FROM users WHERE id=?").get(n);if(!old)return fail(res,404,"User not found.");const un=b.username===undefined?old.username:b.username.trim(),dn=b.displayName===undefined?old.display_name:b.displayName.trim();if(!text(un,48)||!text(dn,100))return fail(res,400,"Invalid user details.");db.prepare("UPDATE users SET username=?,display_name=?,email=?,notes=? WHERE id=?").run(un,dn,b.email===undefined?old.email:b.email,b.notes===undefined?old.notes:b.notes,n);audit(a.id,"user.update","User "+n);return send(res,200,{ok:true});}if(m==="DELETE"){if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status='active'").get(n))return fail(res,409,"User has an active session.");try{db.prepare("DELETE FROM users WHERE id=?").run(n);}catch{return fail(res,409,"User is referenced by reservation or session history.");}audit(a.id,"user.delete","User "+n);return send(res,200,{ok:true});}}
