@@ -15,7 +15,7 @@ The first functional milestone includes:
 - User directory records with account suspension, daily booking quotas, and per-session time limits.
 - Building/location and room/lab organization with computer assignment.
 - Reservation creation, status management, waitlists, automatic promotion, check-in, and no-show tracking.
-- Manual session start/end tracking.
+- Manual session start/end tracking.\n- Windows workstation enrollment with one-time pairing codes, hashed device tokens, authenticated heartbeats, and device revocation.\n- ORBIT user passwords, workstation sign-in, reservation-bound session start/end, and server-checked session expiry.
 - Administrator activity log.
 - Responsive web administration dashboard.
 
@@ -39,13 +39,13 @@ Health check: [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health).
 
 - `ORBIT_HOST` — bind address; defaults to `127.0.0.1` (local computer only).
 - `ORBIT_PORT` — HTTP port; defaults to `3000`.
-- `ORBIT_DATA_DIR` — optional SQLite data directory; defaults to `runtimes/node/data`.
+- `ORBIT_DATA_DIR` — optional SQLite data directory; defaults to `runtimes/node/data`.\n- `ORBIT_TLS_KEY_FILE` and `ORBIT_TLS_CERT_FILE` — TLS private-key and certificate paths. Both must be set together.\n\nThe server refuses non-loopback binding unless both TLS files are configured. For a LAN deployment, use a certificate trusted by the workstation PCs and set `ORBIT_HOST` to the server's LAN interface (or `0.0.0.0`). Keep the certificate private key protected. Do not send device pairing codes, device tokens, or user passwords over plain HTTP.
 
-Keep the default localhost binding. This development build uses local HTTP and is not ready to be exposed directly to the public internet.
+Keep the default localhost binding. The default local-only setup uses HTTP. Remote access is HTTPS-only; do not expose the server directly to the public internet.
 
 ## Development status
 
-This is an early functional MVP, not a finished production computer-management platform. It does not yet include Windows client software, automatic client heartbeats, end-user authentication, remote workstation controls, enforced time limits, notifications, high availability, or a production Windows service installer. Those are later milestones.
+This is an early functional MVP, not a finished production computer-management platform. The Windows client API is an early integration milestone. The standalone Windows agent, secure Windows credential storage, kiosk sign-in UI, live countdown, reliable expiry handling, Windows service/installer, notifications, reporting, and production deployment hardening are still in development.
 
 Legacy Perl source is retained separately as reference material. The new Node.js application is an independent implementation and is not yet feature-compatible with the legacy application.
 
