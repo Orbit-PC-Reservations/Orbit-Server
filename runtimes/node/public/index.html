@@ -36,9 +36,9 @@ async function reservations(){
  $("reservationRows").innerHTML=a.length?a.map(r=>{
   const arrival=r.checked_in_at?"Checked in":r.no_show_at?"No-show":"Awaiting";
   const canNoShow=!r.checked_in_at&&!r.no_show_at&&Date.parse(r.ends_at)+15*60*1000<=Date.now();
-  const actions=r.status==="confirmed"?
-   '<button class="secondary" onclick="reservationArrival('+r.id+',\'check-in\')">Check in</button> '+
-   (canNoShow?'<button class="secondary" onclick="reservationArrival('+r.id+',\'no-show\')">No-show</button> ':"")+
+  const arrivalButtons=(!r.checked_in_at&&!r.no_show_at?'<button class="secondary" onclick="reservationArrival('+r.id+',\'check-in\')">Check in</button> ':"")+
+   (canNoShow?'<button class="secondary" onclick="reservationArrival('+r.id+',\'no-show\')">No-show</button> ':"");
+  const actions=r.status==="confirmed"?arrivalButtons+
    '<button class="secondary" onclick="setReservation('+r.id+',\'cancelled\')">Cancel</button> <button class="secondary" onclick="setReservation('+r.id+',\'completed\')">Complete</button>':"—";
   return '<tr><td>'+esc(r.display_name)+'</td><td>'+esc(r.computer_name||"Any")+'</td><td>'+esc(r.starts_at)+'</td><td>'+esc(r.ends_at)+'</td><td>'+esc(r.status)+'</td><td>'+arrival+'</td><td>'+actions+'</td></tr>';
  }).join(""):empty(7);
