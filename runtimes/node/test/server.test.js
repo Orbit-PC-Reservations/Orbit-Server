@@ -32,7 +32,7 @@ async function api(route, options) {
 
 test("admin dashboard inline scripts parse as JavaScript", () => {
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, "dashboard should contain an inline script");
   for (const script of scripts) new vm.Script(script[1], { filename: "admin-dashboard.js" });
 });
