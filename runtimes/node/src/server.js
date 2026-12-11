@@ -304,6 +304,6 @@ x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,
 const handler=async(req,res)=>{try{await route(req,res);}catch(e){console.error(e);if(!res.headersSent)fail(res,500,"The server could not complete that request.");else res.destroy();}};
 const tlsOptions=hasPfx?{pfx:fs.readFileSync(TLS_PFX),passphrase:TLS_PFX_PASSWORD}:hasPem?{key:fs.readFileSync(TLS_KEY),cert:fs.readFileSync(TLS_CERT)}:null;
 const server=tlsOptions?https.createServer(tlsOptions,handler):http.createServer(handler);
-server.listen(PORT,HOST,()=>{console.log("\nORBIT Server is running\nDashboard: http://"+HOST+":"+PORT+"/\nHealth:    http://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
+server.listen(PORT,HOST,()=>{const scheme=tlsOptions?"https":"http";console.log("\nORBIT Server is running\nDashboard: "+scheme+"://"+HOST+":"+PORT+"/\nHealth:    "+scheme+"://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
 function shutdown(signal){console.log("Received "+signal+"; shutting down.");server.close(()=>{db.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
 process.on("SIGINT",()=>shutdown("SIGINT"));process.on("SIGTERM",()=>shutdown("SIGTERM"));
