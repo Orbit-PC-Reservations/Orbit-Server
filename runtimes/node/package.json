@@ -1,13 +1,11 @@
 {
-  "name": "@orbit/server-node",
-  "version": "0.1.0",
+  "name": "@orbit/server",
+  "version": "0.2.0",
   "private": true,
-  "description": "Node.js runtime starter for ORBIT Server",
-  "engines": {
-    "node": ">=22"
-  },
+  "description": "Node.js server and administration dashboard for ORBIT",
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node src/server.js",
-    "check": "node --check src/server.js"
+    "check": "node --check src/server.js && node --check src/database.js"
   }
 }
