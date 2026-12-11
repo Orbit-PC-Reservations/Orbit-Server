@@ -124,6 +124,29 @@ test("ORBIT local admin MVP", async t => {
   });
 
 
+  await t.test("reservations support check-in and no-show tracking", async () => {
+    const users = await api("/api/users");
+    const checkedStart = new Date(Date.now() - 60 * 1000).toISOString();
+    const checkedEnd = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    const checked = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[0].id, startsAt: checkedStart, endsAt: checkedEnd }) });
+    assert.equal(checked.response.status, 201);
+    const checkIn = await api("/api/reservations/" + checked.data.id + "/check-in", { method: "POST", body: "{}" });
+    assert.equal(checkIn.response.status, 200);
+    const duplicateCheckIn = await api("/api/reservations/" + checked.data.id + "/check-in", { method: "POST", body: "{}" });
+    assert.equal(duplicateCheckIn.response.status, 409);
+    const noShow = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[1].id, startsAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), endsAt: new Date(Date.now() - 20 * 60 * 1000).toISOString() }) });
+    assert.equal(noShow.response.status, 201);
+    const markNoShow = await api("/api/reservations/" + noShow.data.id + "/no-show", { method: "POST", body: "{}" });
+    assert.equal(markNoShow.response.status, 200);
+    const lateCheckIn = await api("/api/reservations/" + noShow.data.id + "/check-in", { method: "POST", body: "{}" });
+    assert.equal(lateCheckIn.response.status, 409);
+    const rows = await api("/api/reservations");
+    const checkedRow = rows.data.find(row => row.id === checked.data.id);
+    const noShowRow = rows.data.find(row => row.id === noShow.data.id);
+    assert.ok(checkedRow.checked_in_at);
+    assert.ok(noShowRow.no_show_at);
+  });
+
   await t.test("guest passes allow public bookings without admin sign-in", async () => {
     const pass = await api("/api/guest-passes", { method: "POST", body: JSON.stringify({ guestName: "Guest Tester", expiresInHours: 24, maxBookings: 1 }) });
     assert.equal(pass.response.status, 201);

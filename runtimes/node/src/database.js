@@ -25,4 +25,8 @@ const schema = [
 "CREATE INDEX IF NOT EXISTS idx_guest_passes_expiry ON guest_passes(expires_at,active);"
 ].join("\n");
 db.exec(schema);
+// Additive reservation-arrival fields; safe for existing ORBIT databases.
+const reservationColumns = new Set(db.prepare("PRAGMA table_info(reservations)").all().map(column => column.name));
+if (!reservationColumns.has("checked_in_at")) db.exec("ALTER TABLE reservations ADD COLUMN checked_in_at TEXT");
+if (!reservationColumns.has("no_show_at")) db.exec("ALTER TABLE reservations ADD COLUMN no_show_at TEXT");
 module.exports = { db, databasePath };

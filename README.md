@@ -57,4 +57,4 @@ Legacy Perl source is retained separately as reference material. The new Node.js
 - The server checks pass expiry, booking limits, reservation windows, and computer conflicts.
 - Staff can list and disable guest passes from the protected administrator API.
 
-This is an early guest-booking foundation. Public queues, check-in/no-show rules, room maps, quotas, reports, Windows client enforcement, and a staff-facing guest-pass screen remain planned work.
+This is an early guest-booking foundation. Staff can check reservations in starting 15 minutes before the booking and until its end; no-shows can be marked 15 minutes after the end if the guest was not checked in. Public queues, room maps, quotas, reports, Windows client enforcement, and a staff-facing guest-pass screen remain planned work.

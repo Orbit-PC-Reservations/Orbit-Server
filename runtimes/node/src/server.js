@@ -64,6 +64,31 @@ async function route(req,res){
  if(p==="/api/reservations"&&m==="GET")return send(res,200,db.prepare("SELECT r.*,u.username,u.display_name,c.name computer_name FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN computers c ON c.id=r.computer_id ORDER BY r.starts_at DESC LIMIT 500").all());
  if(p==="/api/reservations"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=b.computerId?id(b.computerId):null,st=Date.parse(b.startsAt),en=Date.parse(b.endsAt);if(!uid||!Number.isFinite(st)||!Number.isFinite(en)||en<=st)return fail(res,400,"Choose a user and valid start/end times.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid))return fail(res,400,"User not found.");if(cid&&!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"Computer not found.");const starts=new Date(st).toISOString(),ends=new Date(en).toISOString();const userConflict=db.prepare("SELECT id FROM reservations WHERE user_id=? AND status=? AND starts_at<? AND ends_at>?").get(uid,"confirmed",ends,starts);if(userConflict)return fail(res,409,"This user already has a reservation during that time.");if(cid){const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(cid);if(computer.status==="maintenance")return fail(res,409,"That computer is in maintenance.");const computerConflict=db.prepare("SELECT id FROM reservations WHERE computer_id=? AND status=? AND starts_at<? AND ends_at>?").get(cid,"confirmed",ends,starts);if(computerConflict)return fail(res,409,"That computer is already reserved during that time.");}const r=db.prepare("INSERT INTO reservations(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(uid,cid,starts,ends,text(b.notes,500)?b.notes.trim():null);audit(a.id,"reservation.create","Reservation "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
  x=p.match(/^\/api\/reservations\/(\d+)$/);if(x&&m==="PATCH"){const n=id(x[1]),b=await body(req);if(!n||!["confirmed","cancelled","completed"].includes(b.status))return fail(res,400,"Invalid reservation status.");const r=db.prepare("UPDATE reservations SET status=? WHERE id=?").run(b.status,n);if(!r.changes)return fail(res,404,"Reservation not found.");audit(a.id,"reservation.update","Reservation "+n);return send(res,200,{ok:true});}
+
+ x=p.match(/^\/api\/reservations\/(\d+)\/(check-in|no-show)$/);if(x&&m==="POST"){
+  const n=id(x[1]),action=x[2];if(!n)return fail(res,400,"Invalid reservation ID.");
+  const reservation=db.prepare("SELECT id,status,starts_at,ends_at,checked_in_at,no_show_at FROM reservations WHERE id=?").get(n);
+  if(!reservation)return fail(res,404,"Reservation not found.");
+  if(reservation.status!=="confirmed")return fail(res,409,"Only confirmed reservations can be updated.");
+  const now=Date.now(),start=Date.parse(reservation.starts_at),end=Date.parse(reservation.ends_at);
+  if(action==="check-in"){
+   if(reservation.no_show_at)return fail(res,409,"This reservation is already marked as a no-show.");
+   if(reservation.checked_in_at)return fail(res,409,"This reservation has already been checked in.");
+   if(now<start-15*60*1000||now>=end)return fail(res,409,"Check-in opens 15 minutes before the reservation and closes at its end time.");
+   const stamp=new Date(now).toISOString();
+   db.prepare("UPDATE reservations SET checked_in_at=? WHERE id=? AND checked_in_at IS NULL AND no_show_at IS NULL").run(stamp,n);
+   audit(a.id,"reservation.check_in","Reservation "+n+" checked in");
+   return send(res,200,{ok:true,checkedInAt:stamp});
+  }
+  if(reservation.checked_in_at)return fail(res,409,"A checked-in reservation cannot be marked as a no-show.");
+  if(reservation.no_show_at)return fail(res,409,"This reservation is already marked as a no-show.");
+  if(now<end+15*60*1000)return fail(res,409,"A reservation can be marked as a no-show 15 minutes after its end time.");
+  const stamp=new Date(now).toISOString();
+  db.prepare("UPDATE reservations SET no_show_at=? WHERE id=? AND checked_in_at IS NULL AND no_show_at IS NULL").run(stamp,n);
+  audit(a.id,"reservation.no_show","Reservation "+n+" marked as no-show");
+  return send(res,200,{ok:true,noShowAt:stamp});
+ }
+
  if(p==="/api/sessions"&&m==="GET")return send(res,200,db.prepare("SELECT s.*,u.username,u.display_name,c.name computer_name FROM computer_sessions s JOIN users u ON u.id=s.user_id JOIN computers c ON c.id=s.computer_id ORDER BY s.started_at DESC LIMIT 500").all());
  if(p==="/api/sessions"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=id(b.computerId);if(!uid||!cid)return fail(res,400,"Choose a user and computer.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid)||!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"User or computer not found.");const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(cid);if(computer.status==="maintenance")return fail(res,409,"Computer is in maintenance.");if(db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status=?").get(cid,"active"))return fail(res,409,"Computer already has an active session.");if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status=?").get(uid,"active"))return fail(res,409,"User already has an active session.");const r=db.prepare("INSERT INTO computer_sessions(user_id,computer_id) VALUES(?,?)").run(uid,cid);db.prepare("UPDATE computers SET status='online',last_seen=CURRENT_TIMESTAMP WHERE id=?").run(cid);audit(a.id,"session.start","Session "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
  x=p.match(/^\/api\/sessions\/(\d+)\/end$/);if(x&&m==="POST"){const n=id(x[1]);if(!n)return fail(res,400,"Invalid session ID.");const s=db.prepare("SELECT id FROM computer_sessions WHERE id=? AND status='active'").get(n);if(!s)return fail(res,404,"Active session not found.");db.prepare("UPDATE computer_sessions SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").run(n);audit(a.id,"session.end","Session "+n);return send(res,200,{ok:true});}
