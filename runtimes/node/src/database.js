@@ -14,6 +14,7 @@ const schema = [
 "CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, csrf_token TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL, email TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+"CREATE TABLE IF NOT EXISTS user_policies (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, suspended INTEGER NOT NULL DEFAULT 0 CHECK(suspended IN (0,1)), suspension_reason TEXT, max_bookings_per_day INTEGER NOT NULL DEFAULT 10 CHECK(max_bookings_per_day BETWEEN 1 AND 50), max_session_minutes INTEGER NOT NULL DEFAULT 120 CHECK(max_session_minutes BETWEEN 1 AND 480), updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS guest_passes (id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT NOT NULL UNIQUE, guest_name TEXT NOT NULL, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, expires_at TEXT NOT NULL, max_bookings INTEGER NOT NULL DEFAULT 1 CHECK(max_bookings BETWEEN 1 AND 10), bookings_count INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS locations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, address TEXT, opening_time TEXT, closing_time TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE RESTRICT, name TEXT NOT NULL COLLATE NOCASE, description TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(location_id,name));",
@@ -29,6 +30,9 @@ const schema = [
 "CREATE INDEX IF NOT EXISTS idx_guest_passes_expiry ON guest_passes(expires_at,active);"
 ].join("\n");
 db.exec(schema);
+const sessionColumns = new Set(db.prepare("PRAGMA table_info(computer_sessions)").all().map(column => column.name));
+if (!sessionColumns.has("expires_at")) db.exec("ALTER TABLE computer_sessions ADD COLUMN expires_at TEXT");
+db.exec("INSERT OR IGNORE INTO user_policies(user_id) SELECT id FROM users");
 const computerColumns = new Set(db.prepare("PRAGMA table_info(computers)").all().map(column => column.name));
 if (!computerColumns.has("room_id")) db.exec("ALTER TABLE computers ADD COLUMN room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL");
 // Additive reservation-arrival fields; safe for existing ORBIT databases.
