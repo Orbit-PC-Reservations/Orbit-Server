@@ -12,8 +12,9 @@ The first functional milestone includes:
 - Password hashing and administrator sessions.
 - SQLite database created automatically in `runtimes/node/data/orbit.sqlite`.
 - Computer records and status management.
-- User directory records.
-- Reservation creation and status management.
+- User directory records with account suspension, daily booking quotas, and per-session time limits.
+- Building/location and room/lab organization with computer assignment.
+- Reservation creation, status management, waitlists, automatic promotion, check-in, and no-show tracking.
 - Manual session start/end tracking.
 - Administrator activity log.
 - Responsive web administration dashboard.
