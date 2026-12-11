@@ -1,0 +1,1 @@
+*/5 * * * * /etc/init.d/libki start > /dev/null
