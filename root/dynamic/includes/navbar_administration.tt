@@ -1,0 +1,42 @@
+<nav id="libki-primary-navbar" class="navbar navbar-expand-lg navbar-light bg-light sticky-top">
+    [% INCLUDE language_menu.tt %]
+    <div class="container">
+        <a class="navbar-brand" href="[% c.uri_for('/') %]"><img src="[% c.uri_for('/static/images/logo-small.png') %]" /> [% c.loc("Libki Kiosk Management System") %]</a>
+
+        <div class="collapse navbar-collapse" id="navbarSupportedContent">
+        <ul class="navbar-nav mr-auto">
+
+            <li class="nav-item [% IF active_class.search('^administration__index') %] active [% END %]">
+                <a class="nav-link" href="[% c.uri_for('/administration/') %]"><i class="fas fa-home"></i> [% c.loc("Home") %]</a>
+            </li>
+
+            <li class="nav-item dropdown [% IF active_class.search('^administration__history|^administration__settings') %] active [% END %]">
+                <a class="nav-link dropdown-toggle" href="#" id="navbarMoreDropdown" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                    [% c.loc("More") %]
+                </a>
+                <div class="dropdown-menu" aria-labelledby="navbarMoreDropdown">
+                    <a class="dropdown-item [% IF active_class == 'administration__history' %]active[% END %]" href="[% c.uri_for('/administration/history') %]">[% c.loc("History") %]</a>
+                    <a class="dropdown-item [% IF active_class == 'administration__history__statistics' %]active[% END %]" href="[% c.uri_for('/administration/history/statistics') %]">[% c.loc("Statistics") %]</a>
+                    [% IF c.check_user_roles('superadmin') %]
+                        <div class="dropdown-divider"></div>
+                        <a class="dropdown-item [% IF active_class == 'administration__history__logs' %]active[% END %]" href="[% c.uri_for('/administration/history/logs') %]">[% c.loc("Logs") %]</a>
+                        <a class="dropdown-item [% IF active_class == 'administration__locations' %]active[% END %]" href="[% c.uri_for('/administration/locations') %]">[% c.loc("Locations") %]</a>
+                        <a class="dropdown-item [% IF active_class == 'administration__settings' %]active[% END %]" href="[% c.uri_for('/administration/settings') %]">[% c.loc("Settings") %]</a>
+                    [% END %]
+                </div>
+            </li>
+        </ul>
+
+        [% IF c.user_exists %]
+            <ul class="navbar-nav">
+                <li class="nav-item">
+                    <a class="nav-link" href="#"><i class="fas fa-user"></i> [% c.user.username | html %]</a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="[% c.uri_for('/administration/logout') %]"><i class="fas fa-sign-out-alt"></i> [% c.loc("Log out") %]</a>
+                </li>
+            </ul>
+        [% END %]
+    </div>
+</nav>
