@@ -126,6 +126,12 @@ async function route(req,res){
   db.prepare("INSERT INTO device_user_sessions(token_hash,device_id,user_id,expires_at) VALUES(?,?,?,?)").run(tokenHash,device.id,user.id,expiresAt);
   return send(res,200,{user:{id:user.id,username:user.username,displayName:user.display_name},userToken:sessionToken,expiresAt:new Date(expiresAt).toISOString()});
  }
+ if(device&&m==="GET"&&p==="/api/device/user/reservations"){
+  const user=getDeviceUser(req,device);if(!user)return fail(res,401,"Sign in to your ORBIT account again.");
+  const now=new Date().toISOString(),until=new Date(Date.now()+7*24*60*60*1000).toISOString();
+  const rows=db.prepare("SELECT id,starts_at,ends_at,checked_in_at FROM reservations WHERE user_id=? AND computer_id=? AND status='confirmed' AND no_show_at IS NULL AND ends_at>? AND starts_at<? ORDER BY starts_at LIMIT 20").all(user.user_id,device.computer_id,now,until);
+  return send(res,200,rows);
+ }
  if(device&&m==="POST"&&p==="/api/device/session/start"){
   const b=await body(req),user=getDeviceUser(req,device),reservationId=id(b.reservationId);
   if(!user)return fail(res,401,"Sign in to your ORBIT account again.");
