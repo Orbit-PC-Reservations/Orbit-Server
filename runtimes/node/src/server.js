@@ -95,11 +95,20 @@ async function route(req,res){
   const pairing=db.prepare("SELECT * FROM device_pairing_codes WHERE code_hash=?").get(codeHash);
   if(!pairing||pairing.expires_at<Date.now())return fail(res,403,"Pairing code is invalid or expired.");
   const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex");
-  const insert=db.prepare("INSERT INTO workstation_devices(computer_id,token_hash) VALUES(?,?)").run(pairing.computer_id,tokenHash);
+  const existing=db.prepare("SELECT id FROM workstation_devices WHERE computer_id=?").get(pairing.computer_id);
+  let deviceId;
+  if(existing){
+   deviceId=existing.id;
+   db.prepare("UPDATE workstation_devices SET token_hash=?,active=1,last_seen=NULL,created_at=CURRENT_TIMESTAMP WHERE id=?").run(tokenHash,deviceId);
+   db.prepare("DELETE FROM device_user_sessions WHERE device_id=?").run(deviceId);
+  }else{
+   const insert=db.prepare("INSERT INTO workstation_devices(computer_id,token_hash) VALUES(?,?)").run(pairing.computer_id,tokenHash);
+   deviceId=Number(insert.lastInsertRowid);
+  }
   db.prepare("DELETE FROM device_pairing_codes WHERE code_hash=?").run(codeHash);
   const computer=db.prepare("SELECT name FROM computers WHERE id=?").get(pairing.computer_id);
   audit(null,"device.enroll","Workstation "+computer.name+" enrolled");
-  return send(res,201,{deviceId:Number(insert.lastInsertRowid),deviceToken:token,computerName:computer.name});
+  return send(res,201,{deviceId,deviceToken:token,computerName:computer.name});
  }
  const device=getDevice(req);
  if(device&&!origin(req))return fail(res,403,"Invalid origin.");
@@ -182,8 +191,11 @@ async function route(req,res){
  let revokeMatch=p.match(/^\/api\/devices\/(\d+)\/revoke$/);
  if(revokeMatch&&m==="POST"){
   const deviceId=id(revokeMatch[1]);if(!deviceId)return fail(res,400,"Invalid device ID.");
-  const result=db.prepare("UPDATE workstation_devices SET active=0 WHERE id=?").run(deviceId);if(!result.changes)return fail(res,404,"Device not found.");
+  const deviceRow=db.prepare("SELECT computer_id FROM workstation_devices WHERE id=? AND active=1").get(deviceId);if(!deviceRow)return fail(res,404,"Active device not found.");
+  db.prepare("UPDATE workstation_devices SET active=0 WHERE id=?").run(deviceId);
   db.prepare("DELETE FROM device_user_sessions WHERE device_id=?").run(deviceId);
+  db.prepare("UPDATE computer_sessions SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE computer_id=? AND status='active'").run(deviceRow.computer_id);
+  db.prepare("UPDATE computers SET status='offline' WHERE id=?").run(deviceRow.computer_id);
   audit(a.id,"device.revoke","Device "+deviceId+" revoked");
   return send(res,200,{ok:true});
  }
