@@ -8,10 +8,11 @@
   <artifactId>orbit-server-java</artifactId>
   <version>0.1.0</version>
   <name>ORBIT Server - Java Runtime</name>
-  <description>Java runtime starter for ORBIT Server</description>
+  <description>Java 8-compatible runtime starter for ORBIT Server</description>
 
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.source>1.8</maven.compiler.source>
+    <maven.compiler.target>1.8</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
