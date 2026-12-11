@@ -89,6 +89,7 @@ async function route(req,res){
 
  // Device enrollment consumes a one-time pairing code and returns a token exactly once.
  if(m==="POST"&&p==="/api/device/enroll"){
+  if(!origin(req))return fail(res,403,"Invalid origin.");
   const b=await body(req);if(!text(b.code,64))return fail(res,400,"Enter the one-time pairing code.");
   const codeHash=crypto.createHash("sha256").update(b.code.trim().toUpperCase()).digest("hex");
   const pairing=db.prepare("SELECT * FROM device_pairing_codes WHERE code_hash=?").get(codeHash);
@@ -101,6 +102,7 @@ async function route(req,res){
   return send(res,201,{deviceId:Number(insert.lastInsertRowid),deviceToken:token,computerName:computer.name});
  }
  const device=getDevice(req);
+ if(device&&!origin(req))return fail(res,403,"Invalid origin.");
  if(device&&m==="POST"&&p==="/api/device/heartbeat"){
   const now=new Date().toISOString();
   db.prepare("UPDATE workstation_devices SET last_seen=? WHERE id=?").run(now,device.id);
