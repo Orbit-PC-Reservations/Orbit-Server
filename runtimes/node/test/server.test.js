@@ -309,6 +309,20 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(revoked.response.status, 200);
     const revokedHeartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: deviceHeaders, body: "{}" });
     assert.equal(revokedHeartbeat.status, 401);
+    const pairingAgain = await api("/api/computers/" + computer.id + "/pairing-code", { method: "POST", body: "{}" });
+    const enrollAgain = await fetch(baseUrl + "/api/device/enroll", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: pairingAgain.data.code })
+    });
+    assert.equal(enrollAgain.status, 201);
+    const replacement = await enrollAgain.json();
+    assert.equal(replacement.deviceId, device.deviceId);
+    assert.notEqual(replacement.deviceToken, device.deviceToken);
+    const replacementHeaders = { ...deviceHeaders, authorization: "Bearer " + replacement.deviceToken };
+    const replacementHeartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: replacementHeaders, body: "{}" });
+    assert.equal(replacementHeartbeat.status, 200);
+    const oldHeartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: deviceHeaders, body: "{}" });
+    assert.equal(oldHeartbeat.status, 401);
   });
 
   await t.test("unauthenticated requests are rejected", async () => {
