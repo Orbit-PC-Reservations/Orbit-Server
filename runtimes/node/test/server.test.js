@@ -110,6 +110,24 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(blockedDelete.response.status, 409);
   });
 
+
+  await t.test("user policies suspend access and enforce booking quotas", async () => {
+    const users = await api("/api/users");
+    const userId = users.data[0].id;
+    const policy = await api("/api/users/" + userId + "/policy", { method: "PATCH", body: JSON.stringify({ suspended: true, suspensionReason: "Policy test", maxBookingsPerDay: 2, maxSessionMinutes: 45 }) });
+    assert.equal(policy.response.status, 200);
+    const start = new Date(Date.now() + 86400000).toISOString();
+    const end = new Date(Date.now() + 90000000).toISOString();
+    const blocked = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId, startsAt: start, endsAt: end }) });
+    assert.equal(blocked.response.status, 403);
+    const listed = await api("/api/users");
+    assert.equal(listed.data.find(u => u.id === userId).suspended, 1);
+    const resumed = await api("/api/users/" + userId + "/policy", { method: "PATCH", body: JSON.stringify({ suspended: false }) });
+    assert.equal(resumed.response.status, 200);
+    const booking = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId, startsAt: start, endsAt: end }) });
+    assert.equal(booking.response.status, 201);
+  });
+
   await t.test("overlapping reservations are rejected", async () => {
     const users = await api("/api/users");
     const computers = await api("/api/computers");
