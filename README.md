@@ -5,7 +5,7 @@ ORBIT is a Windows-first computer-reservation and public-access computer managem
 The project is being prepared to support two interchangeable server runtimes:
 
 - **Node.js** — `runtimes/node`
-- **Java** — `runtimes/java`
+- **Java** — `runtimes/java` (Java 8-compatible)
 
 Both runtimes are intended to implement the same HTTP API contract and share the same data model. The existing Perl/Libki application is retained during the transition as the behavioral reference; the new runtime starters are not yet feature-complete replacements.
 
@@ -16,7 +16,7 @@ The Node.js and Java starters currently expose a small health endpoint at `GET /
 ## Requirements
 
 - Node.js 22 or newer for the Node.js runtime.
-- JDK 21 or newer for the Java runtime.
+- A JDK (Java Development Kit) for the Java runtime. The Java code is compatible with Java 8; a JDK is required to compile it.
 - No separate database server or Maven installation is needed for these initial health-check starters.
 
 ## Run on Windows
