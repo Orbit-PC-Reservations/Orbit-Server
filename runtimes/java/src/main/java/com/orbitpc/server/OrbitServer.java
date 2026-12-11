@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 
@@ -14,14 +15,27 @@ public final class OrbitServer {
     }
 
     public static void main(String[] args) throws IOException {
-        String host = System.getenv().getOrDefault("ORBIT_HOST", "127.0.0.1");
-        int port = parsePort(System.getenv().getOrDefault("ORBIT_PORT", "3000"));
+        String host = System.getenv("ORBIT_HOST");
+        if (host == null || host.trim().isEmpty()) {
+            host = "127.0.0.1";
+        }
+
+        String portValue = System.getenv("ORBIT_PORT");
+        if (portValue == null || portValue.trim().isEmpty()) {
+            portValue = "3000";
+        }
+        int port = parsePort(portValue);
 
         HttpServer server = HttpServer.create(new InetSocketAddress(host, port), 0);
         server.createContext("/health", OrbitServer::handleHealth);
         server.createContext("/", OrbitServer::handleNotFound);
         server.setExecutor(null);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(1)));
+        Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+            @Override
+            public void run() {
+                server.stop(1);
+            }
+        }));
         server.start();
 
         System.out.printf("ORBIT Server (Java) listening at http://%s:%d%n", host, port);
@@ -46,9 +60,9 @@ public final class OrbitServer {
             return;
         }
 
-        String body = """
-                {"status":"ok","application":"ORBIT Server","runtime":"java","version":"%s"}
-                """.formatted(VERSION).trim();
+        String body = String.format(
+                "{\"status\":\"ok\",\"application\":\"ORBIT Server\",\"runtime\":\"java\",\"version\":\"%s\"}",
+                VERSION);
         sendJson(exchange, 200, body);
     }
 
@@ -62,7 +76,7 @@ public final class OrbitServer {
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, bytes.length);
-        try (var output = exchange.getResponseBody()) {
+        try (OutputStream output = exchange.getResponseBody()) {
             output.write(bytes);
         }
     }
