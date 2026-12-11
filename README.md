@@ -47,3 +47,14 @@ Keep the default localhost binding. This development build uses local HTTP and i
 This is an early functional MVP, not a finished production computer-management platform. It does not yet include Windows client software, automatic client heartbeats, end-user authentication, remote workstation controls, enforced time limits, notifications, high availability, or a production Windows service installer. Those are later milestones.
 
 Legacy Perl source is retained separately as reference material. The new Node.js application is an independent implementation and is not yet feature-compatible with the legacy application.
+
+## Guest booking milestone
+
+- Staff can create temporary guest passes in the protected administrator API.
+- Passes expire after 1–168 hours and can allow 1–10 bookings.
+- Guests use the public `/guest` page without an administrator login or permanent account.
+- Guests can choose an online computer or request automatic assignment.
+- The server checks pass expiry, booking limits, reservation windows, and computer conflicts.
+- Staff can list and disable guest passes from the protected administrator API.
+
+This is an early guest-booking foundation. Public queues, check-in/no-show rules, room maps, quotas, reports, Windows client enforcement, and a staff-facing guest-pass screen remain planned work.
