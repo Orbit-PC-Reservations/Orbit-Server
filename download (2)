@@ -1,0 +1,9 @@
+-pbp     # Start with Perl Best Practices
+-nst     # Allows using -b with -pbp
+-w       # Show all warnings
+-l=100   # 100 characters per line
+-mbl=2   # No more than 2 blank lines
+-i=4     # Indentation is 4 columns
+-ci=4    # Continuation indentation is 4 columns
+-vt=0    # Less vertical tightness
+-isbc    # Don't indent comments without leading space
