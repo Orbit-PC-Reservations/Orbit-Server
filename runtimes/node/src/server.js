@@ -16,6 +16,26 @@ function verify(password,salt,hex){const a=crypto.scryptSync(password,salt,64),b
 function newSession(adminId){const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex"),csrf=crypto.randomBytes(24).toString("hex");db.prepare("INSERT INTO admin_sessions(token_hash,admin_id,csrf_token,expires_at) VALUES(?,?,?,?)").run(tokenHash,adminId,csrf,Date.now()+TTL);return{token,csrf};}
 function getAdmin(req){const token=cookie(req);if(!token)return null;const h=crypto.createHash("sha256").update(token).digest("hex"),a=db.prepare("SELECT a.id,a.username,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=?").get(h);if(!a)return null;if(a.expires_at<Date.now()){db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return null;}return{id:a.id,username:a.username,csrf:a.csrf_token};}
 function audit(admin,action,details=""){db.prepare("INSERT INTO audit_log(admin_id,action,details) VALUES(?,?,?)").run(admin||null,action,String(details).slice(0,500));}
+function promoteQueue(){
+ const waiting=db.prepare("SELECT * FROM reservation_queue WHERE status='waiting' ORDER BY created_at,id").all();
+ for(const q of waiting){
+  if(db.prepare("SELECT id FROM reservations WHERE user_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(q.user_id,q.ends_at,q.starts_at))continue;
+  let computerId=q.computer_id;
+  if(computerId){
+   const c=db.prepare("SELECT id,status FROM computers WHERE id=?").get(computerId);
+   if(!c||c.status!=="online")continue;
+   if(db.prepare("SELECT id FROM reservations WHERE computer_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(computerId,q.ends_at,q.starts_at))continue;
+  }else{
+   const c=db.prepare("SELECT c.id FROM computers c WHERE c.status='online' AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.computer_id=c.id AND r.status='confirmed' AND r.starts_at<? AND r.ends_at>?) ORDER BY c.name LIMIT 1").get(q.ends_at,q.starts_at);
+   if(!c)continue;
+   computerId=c.id;
+  }
+  const result=db.prepare("INSERT INTO reservations(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(q.user_id,computerId,q.starts_at,q.ends_at,(q.notes||"")+" [Promoted from waitlist]");
+  db.prepare("UPDATE reservation_queue SET status='promoted',reservation_id=? WHERE id=? AND status='waiting'").run(Number(result.lastInsertRowid),q.id);
+  audit(null,"reservation.queue_promoted","Queue entry "+q.id+" promoted to reservation "+result.lastInsertRowid);
+ }
+}
+
 const setCookie=t=>COOKIE+"="+t+"; HttpOnly; SameSite=Strict; Path=/; Max-Age="+Math.floor(TTL/1000);
 async function route(req,res){
  const u=new URL(req.url,"http://"+(req.headers.host||"localhost")),p=u.pathname,m=req.method;
@@ -61,9 +81,30 @@ async function route(req,res){
  if(p==="/api/users"&&m==="GET")return send(res,200,db.prepare("SELECT * FROM users ORDER BY display_name").all());
  if(p==="/api/users"&&m==="POST"){const b=await body(req);if(!text(b.username,48)||!text(b.displayName,100))return fail(res,400,"Username and display name are required.");try{const r=db.prepare("INSERT INTO users(username,display_name,email,notes) VALUES(?,?,?,?)").run(b.username.trim(),b.displayName.trim(),text(b.email,160)?b.email.trim():null,text(b.notes,500)?b.notes.trim():null);audit(a.id,"user.create",b.username);return send(res,201,{id:Number(r.lastInsertRowid)});}catch(e){if(String(e.message).includes("UNIQUE"))return fail(res,409,"Username already exists.");throw e;}}
  x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,400,"Invalid user ID.");if(m==="PATCH"){const b=await body(req),old=db.prepare("SELECT * FROM users WHERE id=?").get(n);if(!old)return fail(res,404,"User not found.");const un=b.username===undefined?old.username:b.username.trim(),dn=b.displayName===undefined?old.display_name:b.displayName.trim();if(!text(un,48)||!text(dn,100))return fail(res,400,"Invalid user details.");db.prepare("UPDATE users SET username=?,display_name=?,email=?,notes=? WHERE id=?").run(un,dn,b.email===undefined?old.email:b.email,b.notes===undefined?old.notes:b.notes,n);audit(a.id,"user.update","User "+n);return send(res,200,{ok:true});}if(m==="DELETE"){if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status='active'").get(n))return fail(res,409,"User has an active session.");try{db.prepare("DELETE FROM users WHERE id=?").run(n);}catch{return fail(res,409,"User is referenced by reservation or session history.");}audit(a.id,"user.delete","User "+n);return send(res,200,{ok:true});}}
+ if(p==="/api/queue"&&m==="GET")return send(res,200,db.prepare("SELECT q.*,u.username,u.display_name,c.name computer_name FROM reservation_queue q JOIN users u ON u.id=q.user_id LEFT JOIN computers c ON c.id=q.computer_id ORDER BY CASE q.status WHEN 'waiting' THEN 0 ELSE 1 END,q.created_at DESC LIMIT 500").all());
+ if(p==="/api/queue"&&m==="POST"){
+  const b=await body(req),uid=id(b.userId),cid=b.computerId?id(b.computerId):null,st=Date.parse(b.startsAt),en=Date.parse(b.endsAt);
+  if(!uid||!Number.isFinite(st)||!Number.isFinite(en)||st<Date.now()-60000||en<=st||en-st>8*60*60*1000)return fail(res,400,"Choose a user and a valid future time slot no longer than 8 hours.");
+  if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid))return fail(res,400,"User not found.");
+  if(cid&&!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"Computer not found.");
+  const starts=new Date(st).toISOString(),ends=new Date(en).toISOString();
+  if(db.prepare("SELECT id FROM reservations WHERE user_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(uid,ends,starts))return fail(res,409,"This user already has a reservation during that time.");
+  if(db.prepare("SELECT id FROM reservation_queue WHERE user_id=? AND status='waiting' AND starts_at<? AND ends_at>?").get(uid,ends,starts))return fail(res,409,"This user is already waiting for that time slot.");
+  const r=db.prepare("INSERT INTO reservation_queue(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(uid,cid,starts,ends,text(b.notes,500)?b.notes.trim():null);
+  audit(a.id,"reservation.queue_join","Waitlist entry "+r.lastInsertRowid);
+  promoteQueue();
+  const row=db.prepare("SELECT status,reservation_id FROM reservation_queue WHERE id=?").get(Number(r.lastInsertRowid));
+  return send(res,201,{id:Number(r.lastInsertRowid),...row});
+ }
+ let qx=p.match(/^\/api\/queue\/(\d+)$/);if(qx&&m==="PATCH"){
+  const n=id(qx[1]),b=await body(req);if(!n||b.status!=="cancelled")return fail(res,400,"Only cancellation is supported for waitlist entries.");
+  const r=db.prepare("UPDATE reservation_queue SET status='cancelled' WHERE id=? AND status='waiting'").run(n);
+  if(!r.changes)return fail(res,404,"Waiting queue entry not found.");
+  audit(a.id,"reservation.queue_cancel","Waitlist entry "+n+" cancelled");return send(res,200,{ok:true});
+ }
  if(p==="/api/reservations"&&m==="GET")return send(res,200,db.prepare("SELECT r.*,u.username,u.display_name,c.name computer_name FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN computers c ON c.id=r.computer_id ORDER BY r.starts_at DESC LIMIT 500").all());
  if(p==="/api/reservations"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=b.computerId?id(b.computerId):null,st=Date.parse(b.startsAt),en=Date.parse(b.endsAt);if(!uid||!Number.isFinite(st)||!Number.isFinite(en)||en<=st)return fail(res,400,"Choose a user and valid start/end times.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid))return fail(res,400,"User not found.");if(cid&&!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"Computer not found.");const starts=new Date(st).toISOString(),ends=new Date(en).toISOString();const userConflict=db.prepare("SELECT id FROM reservations WHERE user_id=? AND status=? AND starts_at<? AND ends_at>?").get(uid,"confirmed",ends,starts);if(userConflict)return fail(res,409,"This user already has a reservation during that time.");if(cid){const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(cid);if(computer.status==="maintenance")return fail(res,409,"That computer is in maintenance.");const computerConflict=db.prepare("SELECT id FROM reservations WHERE computer_id=? AND status=? AND starts_at<? AND ends_at>?").get(cid,"confirmed",ends,starts);if(computerConflict)return fail(res,409,"That computer is already reserved during that time.");}const r=db.prepare("INSERT INTO reservations(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(uid,cid,starts,ends,text(b.notes,500)?b.notes.trim():null);audit(a.id,"reservation.create","Reservation "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
- x=p.match(/^\/api\/reservations\/(\d+)$/);if(x&&m==="PATCH"){const n=id(x[1]),b=await body(req);if(!n||!["confirmed","cancelled","completed"].includes(b.status))return fail(res,400,"Invalid reservation status.");const r=db.prepare("UPDATE reservations SET status=? WHERE id=?").run(b.status,n);if(!r.changes)return fail(res,404,"Reservation not found.");audit(a.id,"reservation.update","Reservation "+n);return send(res,200,{ok:true});}
+ x=p.match(/^\/api\/reservations\/(\d+)$/);if(x&&m==="PATCH"){const n=id(x[1]),b=await body(req);if(!n||!["confirmed","cancelled","completed"].includes(b.status))return fail(res,400,"Invalid reservation status.");const r=db.prepare("UPDATE reservations SET status=? WHERE id=?").run(b.status,n);if(!r.changes)return fail(res,404,"Reservation not found.");if(b.status==="cancelled")promoteQueue();audit(a.id,"reservation.update","Reservation "+n);return send(res,200,{ok:true});}
 
  x=p.match(/^\/api\/reservations\/(\d+)\/(check-in|no-show)$/);if(x&&m==="POST"){
   const n=id(x[1]),action=x[2];if(!n)return fail(res,400,"Invalid reservation ID.");
