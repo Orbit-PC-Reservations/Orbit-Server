@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: ORBIT Server API
+  version: 0.1.0
+  description: Shared HTTP contract for the Node.js and Java ORBIT server implementations.
+servers:
+  - url: http://127.0.0.1:3000
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check whether the server process is running
+      responses:
+        "200":
+          description: Server is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+        - application
+        - runtime
+        - version
+      properties:
+        status:
+          type: string
+          const: ok
+        application:
+          type: string
+          const: ORBIT Server
+        runtime:
+          type: string
+          enum:
+            - node
+            - java
+        version:
+          type: string
+          example: 0.1.0
