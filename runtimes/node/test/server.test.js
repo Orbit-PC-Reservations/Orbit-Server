@@ -92,6 +92,24 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(users.data.length, 1);
   });
 
+
+  await t.test("locations and rooms organize computers", async () => {
+    const location = await api("/api/locations", { method: "POST", body: JSON.stringify({ name: "Central Library", address: "10 Main Street", openingTime: "08:00", closingTime: "20:00" }) });
+    assert.equal(location.response.status, 201);
+    const room = await api("/api/rooms", { method: "POST", body: JSON.stringify({ locationId: location.data.id, name: "Computer Lab A", description: "Public workstations" }) });
+    assert.equal(room.response.status, 201);
+    const computer = await api("/api/computers", { method: "POST", body: JSON.stringify({ name: "LAB-PC-01", roomId: room.data.id, status: "online" }) });
+    assert.equal(computer.response.status, 201);
+    const listed = await api("/api/computers");
+    const assigned = listed.data.find(c => c.id === computer.data.id);
+    assert.equal(assigned.room_name, "Computer Lab A");
+    assert.equal(assigned.location_name, "Central Library");
+    const duplicate = await api("/api/rooms", { method: "POST", body: JSON.stringify({ locationId: location.data.id, name: "Computer Lab A" }) });
+    assert.equal(duplicate.response.status, 409);
+    const blockedDelete = await api("/api/rooms/" + room.data.id, { method: "DELETE", body: "{}" });
+    assert.equal(blockedDelete.response.status, 409);
+  });
+
   await t.test("overlapping reservations are rejected", async () => {
     const users = await api("/api/users");
     const computers = await api("/api/computers");
