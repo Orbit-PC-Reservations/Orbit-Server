@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS user_credentials (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_device_pairing_expiry ON device_pairing_codes(expires_at);
+CREATE TABLE IF NOT EXISTS device_user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES workstation_devices(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_device_user_session_expiry ON device_user_sessions(expires_at);
 `);
 const sessionColumns = new Set(db.prepare("PRAGMA table_info(computer_sessions)").all().map(column => column.name));
 if (!sessionColumns.has("expires_at")) db.exec("ALTER TABLE computer_sessions ADD COLUMN expires_at TEXT");
