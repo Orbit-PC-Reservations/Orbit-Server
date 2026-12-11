@@ -30,6 +30,39 @@ const schema = [
 "CREATE INDEX IF NOT EXISTS idx_guest_passes_expiry ON guest_passes(expires_at,active);"
 ].join("\n");
 db.exec(schema);
+// Windows workstation client identity and end-user credentials. Tokens and pairing codes
+// are stored only as SHA-256 hashes; plaintext secrets are returned once at creation.
+db.exec(`
+CREATE TABLE IF NOT EXISTS workstation_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  computer_id INTEGER NOT NULL UNIQUE REFERENCES computers(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  last_seen TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS device_pairing_codes (
+  code_hash TEXT PRIMARY KEY,
+  computer_id INTEGER NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS user_credentials (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_device_pairing_expiry ON device_pairing_codes(expires_at);
+CREATE TABLE IF NOT EXISTS device_user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  device_id INTEGER NOT NULL REFERENCES workstation_devices(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_device_user_session_expiry ON device_user_sessions(expires_at);
+`);
 const sessionColumns = new Set(db.prepare("PRAGMA table_info(computer_sessions)").all().map(column => column.name));
 if (!sessionColumns.has("expires_at")) db.exec("ALTER TABLE computer_sessions ADD COLUMN expires_at TEXT");
 db.exec("INSERT OR IGNORE INTO user_policies(user_id) SELECT id FROM users");
