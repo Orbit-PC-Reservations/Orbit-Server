@@ -1,0 +1,173 @@
+/* Force scrollbars to avoid horizontal centering jumps */
+html {
+  overflow-y: scroll;
+}
+
+.row {
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.hidden {
+    visibility: hidden;
+}
+
+.float-right {
+    float: right;
+}
+
+.float-left {
+    float: left;
+}
+
+.display-none {
+    display: none;
+}
+
+form .required {
+    font-weight: bold;
+}
+
+.libki-message {
+    z-index:  999999;
+    position: absolute;
+    width: 50%;
+}
+
+.table-row-toolbar {
+    display: none;
+    z-index: 9999;
+    float: left;
+}
+
+.table-toolbar {
+    margin-left: 10px;
+    margin-right: 10px;
+}
+
+/* 'Group' headers for grouping results in DataTables */
+td.group {
+    background-color: #d1cfd0 !important;
+    border-bottom: 2px solid #A19B9E;
+    border-top: 2px solid #A19B9E;
+    text-align: left;
+    font-weight: bold;
+}
+
+#breadcrumbs {
+    padding-top: 0px;
+    padding-bottom: 5px;
+    margin-bottom: 0px;
+}
+
+.dataTables_wrapper div.row:first-of-type {
+    margin-top: 15px;
+}
+
+.dataTables_wrapper div.row:last-of-type {
+    margin-top: 40px;
+}
+
+.dataTables_filter {
+    margin-left: 15px;
+}
+
+.libki-refresh-counter {
+    width: 3em;
+}
+
+.refresh-button-group {
+    margin-right: 0.7em;
+}
+
+table {
+    width: 100% !important;
+}
+
+.hullabaloo {
+    width: 500px !important;
+}
+
+.libki-toolbar-btn {
+    background-color: white;
+}
+
+@media (max-width: 450px) {
+    .navbar-brand {
+        font-size: 1rem;
+    }
+}
+
+.copy-select {
+    max-width: 4rem;
+}
+.tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 1rem;
+}
+
+.tree li {
+  position: relative;
+  margin: 4px 0;
+}
+.tree li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -12px;
+  width: 12px;
+  height: 100%;
+  border-left: 1px solid #ccc;
+}
+
+.tree li::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: -12px;
+  width: 12px;
+  border-top: 1px solid #ccc;
+}
+.tree li:last-child::before {
+  height: 14px;
+}
+.tree li > span {
+  display: block;
+  padding: 6px 10px;
+  border: 1px solid #ccc;
+  cursor: pointer;
+}
+
+.tree li > span:hover {
+  background: #dee2e6;
+}
+
+.tree li:not(:has(ul)) > span::after {
+  content: '';
+}
+.tree li.active > span {
+  background: #007bff;
+  color: #000;
+  font-weight: bolder;
+}
+
+.tree li.active ul li > span {
+  background: #66A6FF;
+  color: #6c757d;
+}
+
+.nav.flex-column .nav-item .nav-link.active {
+    font-weight: bolder;
+    color: #000;
+}
+
+.print-row-done {
+    color: #999999;
+}
+.truncate-cell {
+    max-width: 32rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
