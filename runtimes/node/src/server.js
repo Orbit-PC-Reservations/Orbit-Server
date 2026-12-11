@@ -1,58 +1,50 @@
 "use strict";
-
-const http = require("node:http");
-
-const HOST = process.env.ORBIT_HOST || "127.0.0.1";
-const PORT = Number.parseInt(process.env.ORBIT_PORT || "3000", 10);
-const VERSION = "0.1.0";
-
-if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-  throw new Error("ORBIT_PORT must be an integer between 1 and 65535.");
+const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");
+const {db,databasePath}=require("./database");
+const HOST=process.env.ORBIT_HOST||"127.0.0.1",PORT=Number.parseInt(process.env.ORBIT_PORT||"3000",10),COOKIE="orbit_session",TTL=8*60*60*1000;
+if(!Number.isInteger(PORT)||PORT<1||PORT>65535)throw new Error("ORBIT_PORT must be between 1 and 65535.");
+const send=(res,status,data,headers={})=>{const body=JSON.stringify(data);res.writeHead(status,{"content-type":"application/json; charset=utf-8","content-length":Buffer.byteLength(body),"cache-control":"no-store","x-content-type-options":"nosniff",...headers});res.end(body);};
+const fail=(res,status,error)=>send(res,status,{error});
+const body=req=>new Promise((resolve,reject)=>{let raw="";req.setEncoding("utf8");req.on("data",chunk=>{raw+=chunk;if(Buffer.byteLength(raw)>1048576)reject(Error("Request too large."));});req.on("end",()=>{if(!raw)return resolve({});try{resolve(JSON.parse(raw));}catch{reject(Error("Invalid JSON."));}});req.on("error",reject);});
+function cookie(req){for(const p of(req.headers.cookie||"").split(";")){const i=p.indexOf("=");if(i>=0&&p.slice(0,i).trim()===COOKIE)return decodeURIComponent(p.slice(i+1).trim());}return null;}
+function origin(req){if(!req.headers.origin)return true;try{return new URL(req.headers.origin).host===req.headers.host;}catch{return false;}}
+function local(req){const ip=req.socket.remoteAddress||"";return ["127.0.0.1","::1","::ffff:127.0.0.1"].includes(ip);}
+const text=(v,n)=>typeof v==="string"&&v.trim().length>0&&v.trim().length<=n;
+const id=v=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0?n:null;};
+function hashPassword(password){const salt=crypto.randomBytes(16).toString("hex");return{salt,hash:crypto.scryptSync(password,salt,64).toString("hex")};}
+function verify(password,salt,hex){const a=crypto.scryptSync(password,salt,64),b=Buffer.from(hex,"hex");return a.length===b.length&&crypto.timingSafeEqual(a,b);}
+function newSession(adminId){const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex"),csrf=crypto.randomBytes(24).toString("hex");db.prepare("INSERT INTO admin_sessions(token_hash,admin_id,csrf_token,expires_at) VALUES(?,?,?,?)").run(tokenHash,adminId,csrf,Date.now()+TTL);return{token,csrf};}
+function getAdmin(req){const token=cookie(req);if(!token)return null;const h=crypto.createHash("sha256").update(token).digest("hex"),a=db.prepare("SELECT a.id,a.username,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=?").get(h);if(!a)return null;if(a.expires_at<Date.now()){db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return null;}return{id:a.id,username:a.username,csrf:a.csrf_token};}
+function audit(admin,action,details=""){db.prepare("INSERT INTO audit_log(admin_id,action,details) VALUES(?,?,?)").run(admin||null,action,String(details).slice(0,500));}
+const setCookie=t=>COOKIE+"="+t+"; HttpOnly; SameSite=Strict; Path=/; Max-Age="+Math.floor(TTL/1000);
+async function route(req,res){
+ const u=new URL(req.url,"http://"+(req.headers.host||"localhost")),p=u.pathname,m=req.method;
+ if(m==="GET"&&p==="/health")return send(res,200,{status:"ok",application:"ORBIT Server",runtime:"node",version:"0.2.0"});
+ if(m==="GET"&&p==="/"){res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"});return fs.createReadStream(path.resolve(__dirname,"../public/index.html")).pipe(res);}
+ if(m==="GET"&&p==="/api/setup/status")return send(res,200,{setupRequired:db.prepare("SELECT COUNT(*) n FROM admins").get().n===0});
+ if(m==="POST"&&p==="/api/setup"){if(!local(req))return fail(res,403,"Initial setup is only allowed from this computer.");if(!origin(req))return fail(res,403,"Invalid origin.");const b=await body(req);if(db.prepare("SELECT COUNT(*) n FROM admins").get().n)return fail(res,409,"Setup already completed.");if(!text(b.username,32)||b.username.trim().length<3)return fail(res,400,"Username must be 3 to 32 characters.");if(typeof b.password!=="string"||b.password.length<12||b.password.length>200)return fail(res,400,"Password must be at least 12 characters.");const pw=hashPassword(b.password),r=db.prepare("INSERT INTO admins(username,password_salt,password_hash) VALUES(?,?,?)").run(b.username.trim(),pw.salt,pw.hash),s=newSession(Number(r.lastInsertRowid));audit(Number(r.lastInsertRowid),"admin.setup","Initial administrator created");return send(res,201,{ok:true,username:b.username.trim(),csrf:s.csrf},{"set-cookie":setCookie(s.token)});}
+ if(m==="POST"&&p==="/api/login"){if(!origin(req))return fail(res,403,"Invalid origin.");const b=await body(req);if(!text(b.username,32)||typeof b.password!=="string")return fail(res,400,"Enter username and password.");const a=db.prepare("SELECT * FROM admins WHERE username=?").get(b.username.trim());if(!a||!verify(b.password,a.password_salt,a.password_hash))return fail(res,401,"Incorrect username or password.");const s=newSession(a.id);audit(a.id,"admin.login","Administrator signed in");return send(res,200,{ok:true,username:a.username,csrf:s.csrf},{"set-cookie":setCookie(s.token)});}
+ const a=getAdmin(req);
+ if(m==="GET"&&p==="/api/me")return a?send(res,200,{username:a.username,csrf:a.csrf}):fail(res,401,"Sign in required.");
+ if(m==="POST"&&p==="/api/logout"){if(!a)return fail(res,401,"Sign in required.");if(!origin(req)||req.headers["x-orbit-csrf"]!==a.csrf)return fail(res,403,"Security check failed.");const t=cookie(req),h=crypto.createHash("sha256").update(t).digest("hex");db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return send(res,200,{ok:true},{"set-cookie":COOKIE+"=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"});}
+ if(!a)return fail(res,401,"Sign in required.");if(!origin(req)||(m!=="GET"&&req.headers["x-orbit-csrf"]!==a.csrf))return fail(res,403,"Security check failed.");
+ if(m==="GET"&&p==="/api/dashboard")return send(res,200,{computers:db.prepare("SELECT COUNT(*) n FROM computers").get().n,onlineComputers:db.prepare("SELECT COUNT(*) n FROM computers WHERE status='online'").get().n,users:db.prepare("SELECT COUNT(*) n FROM users").get().n,activeSessions:db.prepare("SELECT COUNT(*) n FROM computer_sessions WHERE status='active'").get().n,upcomingReservations:db.prepare("SELECT COUNT(*) n FROM reservations WHERE status='confirmed' AND starts_at>=?").get(new Date().toISOString()).n});
+ if(p==="/api/computers"&&m==="GET")return send(res,200,db.prepare("SELECT * FROM computers ORDER BY name").all());
+ if(p==="/api/computers"&&m==="POST"){const b=await body(req);if(!text(b.name,80))return fail(res,400,"Computer name is required.");try{const r=db.prepare("INSERT INTO computers(name,hostname,location,status) VALUES(?,?,?,?)").run(b.name.trim(),text(b.hostname,255)?b.hostname.trim():null,text(b.location,120)?b.location.trim():null,["online","offline","maintenance"].includes(b.status)?b.status:"offline");audit(a.id,"computer.create",b.name);return send(res,201,{id:Number(r.lastInsertRowid)});}catch(e){if(String(e.message).includes("UNIQUE"))return fail(res,409,"Computer name already exists.");throw e;}}
+ let x=p.match(/^\/api\/computers\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,400,"Invalid computer ID.");if(m==="PATCH"){const b=await body(req),old=db.prepare("SELECT * FROM computers WHERE id=?").get(n);if(!old)return fail(res,404,"Computer not found.");const name=b.name===undefined?old.name:b.name.trim(),status=b.status===undefined?old.status:b.status;if(!text(name,80)||!["online","offline","maintenance"].includes(status))return fail(res,400,"Invalid computer details.");db.prepare("UPDATE computers SET name=?,hostname=?,location=?,status=? WHERE id=?").run(name,b.hostname===undefined?old.hostname:b.hostname,b.location===undefined?old.location:b.location,status,n);audit(a.id,"computer.update","Computer "+n);return send(res,200,{ok:true});}if(m==="DELETE"){if(db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status='active'").get(n))return fail(res,409,"End the active session first.");db.prepare("DELETE FROM computers WHERE id=?").run(n);audit(a.id,"computer.delete","Computer "+n);return send(res,200,{ok:true});}}
+ if(p==="/api/users"&&m==="GET")return send(res,200,db.prepare("SELECT * FROM users ORDER BY display_name").all());
+ if(p==="/api/users"&&m==="POST"){const b=await body(req);if(!text(b.username,48)||!text(b.displayName,100))return fail(res,400,"Username and display name are required.");try{const r=db.prepare("INSERT INTO users(username,display_name,email,notes) VALUES(?,?,?,?)").run(b.username.trim(),b.displayName.trim(),text(b.email,160)?b.email.trim():null,text(b.notes,500)?b.notes.trim():null);audit(a.id,"user.create",b.username);return send(res,201,{id:Number(r.lastInsertRowid)});}catch(e){if(String(e.message).includes("UNIQUE"))return fail(res,409,"Username already exists.");throw e;}}
+ x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,400,"Invalid user ID.");if(m==="PATCH"){const b=await body(req),old=db.prepare("SELECT * FROM users WHERE id=?").get(n);if(!old)return fail(res,404,"User not found.");const un=b.username===undefined?old.username:b.username.trim(),dn=b.displayName===undefined?old.display_name:b.displayName.trim();if(!text(un,48)||!text(dn,100))return fail(res,400,"Invalid user details.");db.prepare("UPDATE users SET username=?,display_name=?,email=?,notes=? WHERE id=?").run(un,dn,b.email===undefined?old.email:b.email,b.notes===undefined?old.notes:b.notes,n);audit(a.id,"user.update","User "+n);return send(res,200,{ok:true});}if(m==="DELETE"){if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status='active'").get(n))return fail(res,409,"User has an active session.");try{db.prepare("DELETE FROM users WHERE id=?").run(n);}catch{return fail(res,409,"User is referenced by reservation or session history.");}audit(a.id,"user.delete","User "+n);return send(res,200,{ok:true});}}
+ if(p==="/api/reservations"&&m==="GET")return send(res,200,db.prepare("SELECT r.*,u.username,u.display_name,c.name computer_name FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN computers c ON c.id=r.computer_id ORDER BY r.starts_at DESC LIMIT 500").all());
+ if(p==="/api/reservations"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=b.computerId?id(b.computerId):null,st=Date.parse(b.startsAt),en=Date.parse(b.endsAt);if(!uid||!Number.isFinite(st)||!Number.isFinite(en)||en<=st)return fail(res,400,"Choose a user and valid start/end times.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid))return fail(res,400,"User not found.");if(cid&&!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"Computer not found.");const r=db.prepare("INSERT INTO reservations(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(uid,cid,new Date(st).toISOString(),new Date(en).toISOString(),text(b.notes,500)?b.notes.trim():null);audit(a.id,"reservation.create","Reservation "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
+ x=p.match(/^\/api\/reservations\/(\d+)$/);if(x&&m==="PATCH"){const n=id(x[1]),b=await body(req);if(!n||!["confirmed","cancelled","completed"].includes(b.status))return fail(res,400,"Invalid reservation status.");const r=db.prepare("UPDATE reservations SET status=? WHERE id=?").run(b.status,n);if(!r.changes)return fail(res,404,"Reservation not found.");audit(a.id,"reservation.update","Reservation "+n);return send(res,200,{ok:true});}
+ if(p==="/api/sessions"&&m==="GET")return send(res,200,db.prepare("SELECT s.*,u.username,u.display_name,c.name computer_name FROM computer_sessions s JOIN users u ON u.id=s.user_id JOIN computers c ON c.id=s.computer_id ORDER BY s.started_at DESC LIMIT 500").all());
+ if(p==="/api/sessions"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=id(b.computerId);if(!uid||!cid)return fail(res,400,"Choose a user and computer.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid)||!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"User or computer not found.");if(db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status='active'").get(cid))return fail(res,409,"Computer already has an active session.");const r=db.prepare("INSERT INTO computer_sessions(user_id,computer_id) VALUES(?,?)").run(uid,cid);db.prepare("UPDATE computers SET status='online',last_seen=CURRENT_TIMESTAMP WHERE id=?").run(cid);audit(a.id,"session.start","Session "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
+ x=p.match(/^\/api\/sessions\/(\d+)\/end$/);if(x&&m==="POST"){const n=id(x[1]);if(!n)return fail(res,400,"Invalid session ID.");const s=db.prepare("SELECT id FROM computer_sessions WHERE id=? AND status='active'").get(n);if(!s)return fail(res,404,"Active session not found.");db.prepare("UPDATE computer_sessions SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").run(n);audit(a.id,"session.end","Session "+n);return send(res,200,{ok:true});}
+ if(p==="/api/audit"&&m==="GET")return send(res,200,db.prepare("SELECT l.*,a.username FROM audit_log l LEFT JOIN admins a ON a.id=l.admin_id ORDER BY l.id DESC LIMIT 100").all());
+ return fail(res,404,"Endpoint not found.");
 }
-
-const server = http.createServer((request, response) => {
-  if (request.method === "GET" && request.url === "/health") {
-    const body = JSON.stringify({
-      status: "ok",
-      application: "ORBIT Server",
-      runtime: "node",
-      version: VERSION
-    });
-
-    response.writeHead(200, {
-      "content-type": "application/json; charset=utf-8",
-      "content-length": Buffer.byteLength(body),
-      "cache-control": "no-store"
-    });
-    response.end(body);
-    return;
-  }
-
-  const body = JSON.stringify({
-    error: "not_found",
-    message: "The requested endpoint does not exist."
-  });
-  response.writeHead(404, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
-    "cache-control": "no-store"
-  });
-  response.end(body);
-});
-
-server.listen(PORT, HOST, () => {
-  console.log(`ORBIT Server (Node.js) listening at http://${HOST}:${PORT}`);
-});
-
-function shutdown(signal) {
-  console.log(`Received ${signal}; shutting down.`);
-  server.close((error) => {
-    if (error) {
-      console.error(error);
-      process.exitCode = 1;
-    }
-  });
-}
-
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+const server=http.createServer(async(req,res)=>{try{await route(req,res);}catch(e){console.error(e);if(!res.headersSent)fail(res,500,"The server could not complete that request.");else res.destroy();}});
+server.listen(PORT,HOST,()=>{console.log("\nORBIT Server is running\nDashboard: http://"+HOST+":"+PORT+"/\nHealth:    http://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
+function shutdown(signal){console.log("Received "+signal+"; shutting down.");server.close(()=>{db.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
+process.on("SIGINT",()=>shutdown("SIGINT"));process.on("SIGTERM",()=>shutdown("SIGTERM"));
