@@ -263,19 +263,22 @@ test("ORBIT local admin MVP", async t => {
     const noSession = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
     assert.equal((await noSession.json()).session, null);
 
-    const users = await api("/api/users");
-    const user = users.data.find(u => u.username === "student1");
+    const createdUser = await api("/api/users", {
+      method: "POST", body: JSON.stringify({ username: "device-user", displayName: "Device User" })
+    });
+    assert.equal(createdUser.response.status, 201);
+    const user = { id: createdUser.data.id, username: "device-user" };
     const setPassword = await api("/api/users/" + user.id + "/credentials", {
       method: "POST", body: JSON.stringify({ password: "student-password-123" })
     });
     assert.equal(setPassword.response.status, 200);
     const login = await fetch(baseUrl + "/api/device/user/login", {
       method: "POST", headers: deviceHeaders,
-      body: JSON.stringify({ username: "student1", password: "student-password-123" })
+      body: JSON.stringify({ username: "device-user", password: "student-password-123" })
     });
     assert.equal(login.status, 200);
     const loginData = await login.json();
-    assert.equal(loginData.user.username, "student1");
+    assert.equal(loginData.user.username, "device-user");
     assert.equal(typeof loginData.userToken, "string");
 
     const startsAt = new Date(Date.now() - 2 * 60 * 1000).toISOString();
@@ -292,7 +295,7 @@ test("ORBIT local admin MVP", async t => {
     });
     assert.equal(start.status, 201);
     const started = await start.json();
-    assert.equal(started.user.username, "student1");
+    assert.equal(started.user.username, "device-user");
     assert.ok(started.expiresAt);
     const current = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
     assert.equal((await current.json()).session.id, started.sessionId);
