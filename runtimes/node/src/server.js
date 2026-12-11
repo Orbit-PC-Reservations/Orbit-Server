@@ -160,6 +160,7 @@ async function route(req,res){
   const b=await body(req),user=getDeviceUser(req,device),reservationId=id(b.reservationId);
   if(!user)return fail(res,401,"Sign in to your ORBIT account again.");
   if(user.suspended)return fail(res,403,"This account is suspended.");
+  if(device.status==="maintenance")return fail(res,409,"This workstation is in maintenance.");
   if(!reservationId)return fail(res,400,"A valid reservation is required.");
   const now=Date.now(),reservation=db.prepare("SELECT * FROM reservations WHERE id=? AND user_id=? AND status='confirmed' AND computer_id=?").get(reservationId,user.user_id,device.computer_id);
   if(!reservation)return fail(res,403,"This reservation is not assigned to this workstation and account.");
