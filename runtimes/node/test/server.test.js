@@ -116,8 +116,8 @@ test("ORBIT local admin MVP", async t => {
     const userId = users.data[0].id;
     const policy = await api("/api/users/" + userId + "/policy", { method: "PATCH", body: JSON.stringify({ suspended: true, suspensionReason: "Policy test", maxBookingsPerDay: 2, maxSessionMinutes: 45 }) });
     assert.equal(policy.response.status, 200);
-    const start = new Date(Date.now() + 86400000).toISOString();
-    const end = new Date(Date.now() + 90000000).toISOString();
+    const start = new Date(Date.now() + 10 * 86400000).toISOString();
+    const end = new Date(Date.now() + 10 * 86400000 + 3600000).toISOString();
     const blocked = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId, startsAt: start, endsAt: end }) });
     assert.equal(blocked.response.status, 403);
     const listed = await api("/api/users");
