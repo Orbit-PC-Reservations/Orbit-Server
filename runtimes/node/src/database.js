@@ -15,6 +15,8 @@ const schema = [
 "CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, csrf_token TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL, email TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS guest_passes (id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT NOT NULL UNIQUE, guest_name TEXT NOT NULL, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, expires_at TEXT NOT NULL, max_bookings INTEGER NOT NULL DEFAULT 1 CHECK(max_bookings BETWEEN 1 AND 10), bookings_count INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+"CREATE TABLE IF NOT EXISTS locations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, address TEXT, opening_time TEXT, closing_time TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+"CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY AUTOINCREMENT, location_id INTEGER NOT NULL REFERENCES locations(id) ON DELETE RESTRICT, name TEXT NOT NULL COLLATE NOCASE, description TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(location_id,name));",
 "CREATE TABLE IF NOT EXISTS computers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, hostname TEXT, location TEXT, status TEXT NOT NULL DEFAULT 'offline' CHECK (status IN ('online','offline','maintenance')), last_seen TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE TABLE IF NOT EXISTS reservation_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT, computer_id INTEGER REFERENCES computers(id) ON DELETE SET NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, notes TEXT, status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','promoted','cancelled')), reservation_id INTEGER REFERENCES reservations(id) ON DELETE SET NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
 "CREATE INDEX IF NOT EXISTS idx_queue_waiting ON reservation_queue(status,created_at);",
@@ -27,6 +29,8 @@ const schema = [
 "CREATE INDEX IF NOT EXISTS idx_guest_passes_expiry ON guest_passes(expires_at,active);"
 ].join("\n");
 db.exec(schema);
+const computerColumns = new Set(db.prepare("PRAGMA table_info(computers)").all().map(column => column.name));
+if (!computerColumns.has("room_id")) db.exec("ALTER TABLE computers ADD COLUMN room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL");
 // Additive reservation-arrival fields; safe for existing ORBIT databases.
 const reservationColumns = new Set(db.prepare("PRAGMA table_info(reservations)").all().map(column => column.name));
 if (!reservationColumns.has("checked_in_at")) db.exec("ALTER TABLE reservations ADD COLUMN checked_in_at TEXT");
