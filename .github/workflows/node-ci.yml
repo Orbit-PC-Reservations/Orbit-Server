@@ -1,0 +1,22 @@
+name: Node.js CI
+
+on:
+  push:
+    branches: ["main", "node-only-foundation"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Check JavaScript syntax
+        working-directory: runtimes/node
+        run: npm run check
+      - name: Run integration tests
+        working-directory: runtimes/node
+        run: npm test
