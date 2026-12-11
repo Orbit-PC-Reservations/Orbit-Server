@@ -246,6 +246,10 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(enroll.status, 201);
     const device = await enroll.json();
     assert.equal(typeof device.deviceToken, "string");
+    const pairedComputers = await api("/api/computers");
+    const pairedComputer = pairedComputers.data.find(c => c.id === computer.id);
+    assert.equal(pairedComputer.device_id, device.deviceId);
+    assert.equal(pairedComputer.device_active, 1);
     const reusedCode = await fetch(baseUrl + "/api/device/enroll", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: pairing.data.code })
@@ -319,6 +323,8 @@ test("ORBIT local admin MVP", async t => {
     assert.equal((await afterEnd.json()).session, null);
     const revoked = await api("/api/devices/" + device.deviceId + "/revoke", { method: "POST", body: "{}" });
     assert.equal(revoked.response.status, 200);
+    const afterRevoke = await api("/api/computers");
+    assert.equal(afterRevoke.data.find(c => c.id === computer.id).device_active, 0);
     const revokedHeartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: deviceHeaders, body: "{}" });
     assert.equal(revokedHeartbeat.status, 401);
     const pairingAgain = await api("/api/computers/" + computer.id + "/pairing-code", { method: "POST", body: "{}" });
