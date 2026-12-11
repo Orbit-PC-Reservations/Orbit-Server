@@ -231,6 +231,83 @@ test("ORBIT local admin MVP", async t => {
     assert.ok(promoted.reservation_id);
   });
 
+  await t.test("Windows workstation enrollment, user login, and session lifecycle", async () => {
+    const computers = await api("/api/computers");
+    const computer = computers.data.find(c => c.name === "TEST-PC");
+    assert.ok(computer);
+    const pairing = await api("/api/computers/" + computer.id + "/pairing-code", { method: "POST", body: "{}" });
+    assert.equal(pairing.response.status, 201);
+    assert.equal(typeof pairing.data.code, "string");
+
+    const enroll = await fetch(baseUrl + "/api/device/enroll", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: pairing.data.code })
+    });
+    assert.equal(enroll.status, 201);
+    const device = await enroll.json();
+    assert.equal(typeof device.deviceToken, "string");
+    const reusedCode = await fetch(baseUrl + "/api/device/enroll", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: pairing.data.code })
+    });
+    assert.equal(reusedCode.status, 403);
+
+    const deviceHeaders = {
+      "content-type": "application/json",
+      authorization: "Bearer " + device.deviceToken,
+      "x-orbit-device": String(device.deviceId)
+    };
+    const heartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: deviceHeaders, body: JSON.stringify({ clientVersion: "test" }) });
+    assert.equal(heartbeat.status, 200);
+    assert.equal((await heartbeat.json()).status, "online");
+    const noSession = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
+    assert.equal((await noSession.json()).session, null);
+
+    const users = await api("/api/users");
+    const user = users.data.find(u => u.username === "student1");
+    const setPassword = await api("/api/users/" + user.id + "/credentials", {
+      method: "POST", body: JSON.stringify({ password: "student-password-123" })
+    });
+    assert.equal(setPassword.response.status, 200);
+    const login = await fetch(baseUrl + "/api/device/user/login", {
+      method: "POST", headers: deviceHeaders,
+      body: JSON.stringify({ username: "student1", password: "student-password-123" })
+    });
+    assert.equal(login.status, 200);
+    const loginData = await login.json();
+    assert.equal(loginData.user.username, "student1");
+    assert.equal(typeof loginData.userToken, "string");
+
+    const startsAt = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    const endsAt = new Date(Date.now() + 45 * 60 * 1000).toISOString();
+    const reservation = await api("/api/reservations", {
+      method: "POST",
+      body: JSON.stringify({ userId: user.id, computerId: computer.id, startsAt, endsAt })
+    });
+    assert.equal(reservation.response.status, 201);
+    const sessionHeaders = { ...deviceHeaders, "x-orbit-user-session": loginData.userToken };
+    const start = await fetch(baseUrl + "/api/device/session/start", {
+      method: "POST", headers: sessionHeaders,
+      body: JSON.stringify({ reservationId: reservation.data.id })
+    });
+    assert.equal(start.status, 201);
+    const started = await start.json();
+    assert.equal(started.user.username, "student1");
+    assert.ok(started.expiresAt);
+    const current = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
+    assert.equal((await current.json()).session.id, started.sessionId);
+    const end = await fetch(baseUrl + "/api/device/session/end", {
+      method: "POST", headers: deviceHeaders, body: JSON.stringify({ reason: "test" })
+    });
+    assert.equal(end.status, 200);
+    const afterEnd = await fetch(baseUrl + "/api/device/session", { headers: deviceHeaders });
+    assert.equal((await afterEnd.json()).session, null);
+    const revoked = await api("/api/devices/" + device.deviceId + "/revoke", { method: "POST", body: "{}" });
+    assert.equal(revoked.response.status, 200);
+    const revokedHeartbeat = await fetch(baseUrl + "/api/device/heartbeat", { method: "POST", headers: deviceHeaders, body: "{}" });
+    assert.equal(revokedHeartbeat.status, 401);
+  });
+
   await t.test("unauthenticated requests are rejected", async () => {
     const response = await fetch(baseUrl + "/api/dashboard");
     assert.equal(response.status, 401);
