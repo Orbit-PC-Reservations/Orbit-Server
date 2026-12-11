@@ -19,7 +19,8 @@ function hashPassword(password){const salt=crypto.randomBytes(16).toString("hex"
 function verify(password,salt,hex){const a=crypto.scryptSync(password,salt,64),b=Buffer.from(hex,"hex");return a.length===b.length&&crypto.timingSafeEqual(a,b);}
 function newSession(adminId){const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex"),csrf=crypto.randomBytes(24).toString("hex");db.prepare("INSERT INTO admin_sessions(token_hash,admin_id,csrf_token,expires_at) VALUES(?,?,?,?)").run(tokenHash,adminId,csrf,Date.now()+TTL);return{token,csrf};}
 function getAdmin(req){const token=cookie(req);if(!token)return null;const h=crypto.createHash("sha256").update(token).digest("hex"),a=db.prepare("SELECT a.id,a.username,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=?").get(h);if(!a)return null;if(a.expires_at<Date.now()){db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return null;}return{id:a.id,username:a.username,csrf:a.csrf_token};}
-const deviceLoginFailures=new Map();\nfunction getDevice(req){
+const deviceLoginFailures=new Map();
+function getDevice(req){
  const match=/^Bearer (.+)$/i.exec(req.headers.authorization||"");
  const deviceId=id(req.headers["x-orbit-device"]);
  if(!match||!deviceId)return null;
