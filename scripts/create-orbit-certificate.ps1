@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $target | Out-Null
 $pfxPath = Join-Path $target "orbit-server.pfx"
 $cerPath = Join-Path $target "orbit-server.cer"
 
-$certificate = New-SelfSignedCertificate -DnsName $DnsName -CertStoreLocation "Cert:\CurrentUser\My" -FriendlyName "ORBIT Server HTTPS" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears(2) -Type SSLServerAuthentication
+$certificate = New-SelfSignedCertificate -DnsName @($DnsName, "localhost") -CertStoreLocation "Cert:\CurrentUser\My" -FriendlyName "ORBIT Server HTTPS" -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears(2) -Type SSLServerAuthentication
 
 $password = Read-Host "Create a strong password for the PFX private key" -AsSecureString
 if ($password.Length -lt 12) {
