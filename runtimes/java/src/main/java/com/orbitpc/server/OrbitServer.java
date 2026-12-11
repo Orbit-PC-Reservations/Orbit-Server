@@ -21,7 +21,7 @@ public final class OrbitServer {
         server.createContext("/health", OrbitServer::handleHealth);
         server.createContext("/", OrbitServer::handleNotFound);
         server.setExecutor(null);
-        Runtime.getRuntime().addShutdownHook(new Thread(server::stop));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(1)));
         server.start();
 
         System.out.printf("ORBIT Server (Java) listening at http://%s:%d%n", host, port);
