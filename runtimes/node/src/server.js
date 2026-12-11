@@ -19,7 +19,7 @@ function hashPassword(password){const salt=crypto.randomBytes(16).toString("hex"
 function verify(password,salt,hex){const a=crypto.scryptSync(password,salt,64),b=Buffer.from(hex,"hex");return a.length===b.length&&crypto.timingSafeEqual(a,b);}
 function newSession(adminId){const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex"),csrf=crypto.randomBytes(24).toString("hex");db.prepare("INSERT INTO admin_sessions(token_hash,admin_id,csrf_token,expires_at) VALUES(?,?,?,?)").run(tokenHash,adminId,csrf,Date.now()+TTL);return{token,csrf};}
 function getAdmin(req){const token=cookie(req);if(!token)return null;const h=crypto.createHash("sha256").update(token).digest("hex"),a=db.prepare("SELECT a.id,a.username,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=?").get(h);if(!a)return null;if(a.expires_at<Date.now()){db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return null;}return{id:a.id,username:a.username,csrf:a.csrf_token};}
-function getDevice(req){
+const deviceLoginFailures=new Map();\nfunction getDevice(req){
  const match=/^Bearer (.+)$/i.exec(req.headers.authorization||"");
  const deviceId=id(req.headers["x-orbit-device"]);
  if(!match||!deviceId)return null;
@@ -129,8 +129,16 @@ async function route(req,res){
  }
  if(device&&m==="POST"&&p==="/api/device/user/login"){
   const b=await body(req);if(!text(b.username,32)||typeof b.password!=="string")return fail(res,400,"Enter your ORBIT username and password.");
+  const loginKey=device.id+":"+b.username.trim().toLowerCase(),attempt=deviceLoginFailures.get(loginKey);
+  if(attempt&&attempt.until>Date.now()&&attempt.count>=5)return fail(res,429,"Too many sign-in attempts. Wait 15 minutes.");
+  if(attempt&&attempt.until<=Date.now())deviceLoginFailures.delete(loginKey);
   const user=db.prepare("SELECT u.id,u.username,u.display_name,c.password_salt,c.password_hash,p.suspended FROM users u JOIN user_credentials c ON c.user_id=u.id LEFT JOIN user_policies p ON p.user_id=u.id WHERE u.username=?").get(b.username.trim());
-  if(!user||!verify(b.password,user.password_salt,user.password_hash))return fail(res,401,"Incorrect username or password.");
+  if(!user||!verify(b.password,user.password_salt,user.password_hash)){
+   const previous=deviceLoginFailures.get(loginKey),next=previous&&previous.until>Date.now()?previous:{count:0,until:Date.now()+15*60*1000};
+   next.count++;deviceLoginFailures.set(loginKey,next);
+   return fail(res,401,"Incorrect username or password.");
+  }
+  deviceLoginFailures.delete(loginKey);
   if(user.suspended)return fail(res,403,"This account is suspended. Ask staff for help.");
   const sessionToken=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(sessionToken).digest("hex"),expiresAt=Date.now()+TTL;
   db.prepare("DELETE FROM device_user_sessions WHERE expires_at<=?").run(Date.now());
