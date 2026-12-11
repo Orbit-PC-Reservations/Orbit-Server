@@ -151,6 +151,8 @@ test("ORBIT local admin MVP", async t => {
       body: JSON.stringify({ computerId: computers.data[0].id, userId: users.data[0].id })
     });
     assert.equal(start.response.status, 201);
+    const sessionRows = await api("/api/sessions");
+    assert.ok(sessionRows.data.find(s => s.id === start.data.id).expires_at);
     const secondComputer = await api("/api/computers", { method: "POST", body: JSON.stringify({ name: "TEST-PC-2" }) });
     assert.equal(secondComputer.response.status, 201);
     const duplicateUser = await api("/api/sessions", { method: "POST", body: JSON.stringify({ computerId: secondComputer.data.id, userId: users.data[0].id }) });
@@ -170,7 +172,9 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(checkIn.response.status, 200);
     const duplicateCheckIn = await api("/api/reservations/" + checked.data.id + "/check-in", { method: "POST", body: "{}" });
     assert.equal(duplicateCheckIn.response.status, 409);
-    const noShow = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[1].id, startsAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), endsAt: new Date(Date.now() - 20 * 60 * 1000).toISOString() }) });
+    const noShowUser = await api("/api/users", { method: "POST", body: JSON.stringify({ username: "noshow-user", displayName: "No Show User" }) });
+    assert.equal(noShowUser.response.status, 201);
+    const noShow = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: noShowUser.data.id, startsAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), endsAt: new Date(Date.now() - 20 * 60 * 1000).toISOString() }) });
     assert.equal(noShow.response.status, 201);
     const markNoShow = await api("/api/reservations/" + noShow.data.id + "/no-show", { method: "POST", body: "{}" });
     assert.equal(markNoShow.response.status, 200);
