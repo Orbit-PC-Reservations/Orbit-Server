@@ -63,7 +63,15 @@ async function computers(){
  const opts=a.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join("");
  $("resComputer").innerHTML='<option value="">Any available</option>'+opts;$("sessionComputer").innerHTML=opts;const roomOpts=(await api("/api/rooms")).map(r=>'<option value="'+r.id+'">'+esc(r.location_name+" / "+r.name)+'</option>').join("");$("computerRoom").innerHTML='<option value="">Unassigned</option>'+roomOpts;
 }
-async function users(){const a=await api("/api/users");$("userRows").innerHTML=a.length?a.map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+esc(u.display_name)+'</td><td>'+esc(u.email||"—")+'</td><td>'+esc(u.created_at)+'</td><td><button class="danger" onclick="delUser('+u.id+')">Delete</button></td></tr>').join(""):empty(5);const opts=a.map(u=>'<option value="'+u.id+'">'+esc(u.display_name)+" (@"+esc(u.username)+")</option>").join("");$("resUser").innerHTML=opts;$("sessionUser").innerHTML=opts;}
+async function users(){
+ const a=await api("/api/users");
+ $("userRows").innerHTML=a.length?a.map(u=>'<tr><td>'+esc(u.username)+'</td><td>'+esc(u.display_name)+'</td><td>'+esc(u.email||"—")+'</td><td><span class="pill">'+(u.suspended?"Suspended":"Active")+'</span><br><small>'+u.max_bookings_per_day+' bookings/day · '+u.max_session_minutes+' min/session</small></td><td>'+esc(u.created_at)+'</td><td><button class="secondary" onclick="setUserPolicy('+u.id+','+(u.suspended?'false':'true')+')">'+(u.suspended?"Restore":"Suspend")+'</button> <button class="secondary" onclick="editUserPolicy('+u.id+','+u.max_bookings_per_day+','+u.max_session_minutes+')">Limits</button> <button class="danger" onclick="delUser('+u.id+')">Delete</button></td></tr>').join(""):empty(6);
+ const opts=a.map(u=>'<option value="'+u.id+'">'+esc(u.display_name)+" (@"+esc(u.username)+")</option>").join("");
+ $("resUser").innerHTML=opts;$("sessionUser").innerHTML=opts;
+}
+async function setUserPolicy(id,suspended){try{await api("/api/users/"+id+"/policy",{method:"PATCH",body:JSON.stringify({suspended})});notify(suspended?"User suspended.":"User access restored.");await refresh();}catch(x){notify(x.message,true);}}
+async function editUserPolicy(id,daily,minutes){const d=prompt("Maximum reservations created per day (1–50):",daily);if(d===null)return;const m=prompt("Maximum session length in minutes (1–480):",minutes);if(m===null)return;try{await api("/api/users/"+id+"/policy",{method:"PATCH",body:JSON.stringify({maxBookingsPerDay:Number(d),maxSessionMinutes:Number(m)})});notify("User limits updated.");await refresh();}catch(x){notify(x.message,true);}}
+
 async function reservations(){
  const a=await api("/api/reservations");
  $("reservationRows").innerHTML=a.length?a.map(r=>{
