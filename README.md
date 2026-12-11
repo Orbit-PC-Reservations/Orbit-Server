@@ -36,7 +36,7 @@ Replace `YOUR-SERVER-NAME` with the Windows computer name that client PCs will u
 - `data\\tls\\orbit-server.pfx` — private key bundle; keep it secret.
 - `data\\tls\\orbit-server.cer` — public certificate; this is the only file to copy to client PCs.
 
-The script asks for a strong PFX password. Keep it private.
+The script asks for a strong PFX password and trusts the public certificate for the current Windows user on the server PC. Keep the PFX and password private. On the server PC, open `https://YOUR-SERVER-NAME:3000` using the same DNS name as the certificate.
 
 ### 2. Start the HTTPS server
 
