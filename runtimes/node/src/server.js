@@ -15,6 +15,19 @@ function hashPassword(password){const salt=crypto.randomBytes(16).toString("hex"
 function verify(password,salt,hex){const a=crypto.scryptSync(password,salt,64),b=Buffer.from(hex,"hex");return a.length===b.length&&crypto.timingSafeEqual(a,b);}
 function newSession(adminId){const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex"),csrf=crypto.randomBytes(24).toString("hex");db.prepare("INSERT INTO admin_sessions(token_hash,admin_id,csrf_token,expires_at) VALUES(?,?,?,?)").run(tokenHash,adminId,csrf,Date.now()+TTL);return{token,csrf};}
 function getAdmin(req){const token=cookie(req);if(!token)return null;const h=crypto.createHash("sha256").update(token).digest("hex"),a=db.prepare("SELECT a.id,a.username,s.csrf_token,s.expires_at FROM admin_sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token_hash=?").get(h);if(!a)return null;if(a.expires_at<Date.now()){db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return null;}return{id:a.id,username:a.username,csrf:a.csrf_token};}
+function getDevice(req){
+ const match=/^Bearer (.+)$/i.exec(req.headers.authorization||"");
+ const deviceId=id(req.headers["x-orbit-device"]);
+ if(!match||!deviceId)return null;
+ const tokenHash=crypto.createHash("sha256").update(match[1]).digest("hex");
+ return db.prepare("SELECT d.id,d.computer_id,c.name computer_name,c.status FROM workstation_devices d JOIN computers c ON c.id=d.computer_id WHERE d.id=? AND d.token_hash=? AND d.active=1").get(deviceId,tokenHash)||null;
+}
+function getDeviceUser(req,device){
+ const token=req.headers["x-orbit-user-session"];
+ if(typeof token!=="string"||!token)return null;
+ const hash=crypto.createHash("sha256").update(token).digest("hex");
+ return db.prepare("SELECT s.user_id,u.username,u.display_name,p.suspended,p.max_session_minutes FROM device_user_sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_policies p ON p.user_id=u.id WHERE s.token_hash=? AND s.device_id=? AND s.expires_at>?").get(hash,device.id,Date.now())||null;
+}
 function audit(admin,action,details=""){db.prepare("INSERT INTO audit_log(admin_id,action,details) VALUES(?,?,?)").run(admin||null,action,String(details).slice(0,500));}
 function promoteQueue(){
  const waiting=db.prepare("SELECT * FROM reservation_queue WHERE status='waiting' ORDER BY created_at,id").all();
@@ -70,10 +83,99 @@ async function route(req,res){
   return send(res,201,{ok:true,reservationId:Number(booking.lastInsertRowid),computer:db.prepare("SELECT name,location FROM computers WHERE id=?").get(computerId),startsAt:starts,endsAt:ends});
  }
 
+ // Device enrollment consumes a one-time pairing code and returns a token exactly once.
+ if(m==="POST"&&p==="/api/device/enroll"){
+  const b=await body(req);if(!text(b.code,64))return fail(res,400,"Enter the one-time pairing code.");
+  const codeHash=crypto.createHash("sha256").update(b.code.trim().toUpperCase()).digest("hex");
+  const pairing=db.prepare("SELECT * FROM device_pairing_codes WHERE code_hash=?").get(codeHash);
+  if(!pairing||pairing.expires_at<Date.now())return fail(res,403,"Pairing code is invalid or expired.");
+  const token=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(token).digest("hex");
+  const insert=db.prepare("INSERT INTO workstation_devices(computer_id,token_hash) VALUES(?,?)").run(pairing.computer_id,tokenHash);
+  db.prepare("DELETE FROM device_pairing_codes WHERE code_hash=?").run(codeHash);
+  const computer=db.prepare("SELECT name FROM computers WHERE id=?").get(pairing.computer_id);
+  audit(null,"device.enroll","Workstation "+computer.name+" enrolled");
+  return send(res,201,{deviceId:Number(insert.lastInsertRowid),deviceToken:token,computerName:computer.name});
+ }
+ const device=getDevice(req);
+ if(device&&m==="POST"&&p==="/api/device/heartbeat"){
+  const now=new Date().toISOString();
+  db.prepare("UPDATE workstation_devices SET last_seen=? WHERE id=?").run(now,device.id);
+  db.prepare("UPDATE computers SET status='online',last_seen=? WHERE id=?").run(now,device.computer_id);
+  const active=db.prepare("SELECT id,expires_at FROM computer_sessions WHERE computer_id=? AND status='active'").get(device.computer_id);
+  if(active&&active.expires_at&&Date.parse(active.expires_at)<=Date.now())db.prepare("UPDATE computer_sessions SET status='ended',ended_at=? WHERE id=? AND status='active'").run(now,active.id);
+  const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(device.computer_id);
+  return send(res,200,{status:computer.status,serverTime:now});
+ }
+ if(device&&m==="GET"&&p==="/api/device/session"){
+  const now=new Date().toISOString();
+  const active=db.prepare("SELECT s.id,s.user_id,u.username,u.display_name,s.started_at,s.expires_at,r.id reservation_id FROM computer_sessions s JOIN users u ON u.id=s.user_id LEFT JOIN reservations r ON r.user_id=s.user_id AND r.computer_id=s.computer_id AND r.status='confirmed' AND r.starts_at<=? AND r.ends_at>=? WHERE s.computer_id=? AND s.status='active'").get(now,now,device.computer_id);
+  if(active&&active.expires_at&&Date.parse(active.expires_at)<=Date.now()){db.prepare("UPDATE computer_sessions SET status='ended',ended_at=? WHERE id=? AND status='active'").run(now,active.id);return send(res,200,{session:null,expired:true});}
+  return send(res,200,{session:active||null});
+ }
+ if(device&&m==="POST"&&p==="/api/device/user/login"){
+  const b=await body(req);if(!text(b.username,32)||typeof b.password!=="string")return fail(res,400,"Enter your ORBIT username and password.");
+  const user=db.prepare("SELECT u.id,u.username,u.display_name,c.password_salt,c.password_hash,p.suspended FROM users u JOIN user_credentials c ON c.user_id=u.id LEFT JOIN user_policies p ON p.user_id=u.id WHERE u.username=?").get(b.username.trim());
+  if(!user||!verify(b.password,user.password_salt,user.password_hash))return fail(res,401,"Incorrect username or password.");
+  if(user.suspended)return fail(res,403,"This account is suspended. Ask staff for help.");
+  const sessionToken=crypto.randomBytes(32).toString("hex"),tokenHash=crypto.createHash("sha256").update(sessionToken).digest("hex"),expiresAt=Date.now()+TTL;
+  db.prepare("DELETE FROM device_user_sessions WHERE expires_at<=?").run(Date.now());
+  db.prepare("INSERT INTO device_user_sessions(token_hash,device_id,user_id,expires_at) VALUES(?,?,?,?)").run(tokenHash,device.id,user.id,expiresAt);
+  return send(res,200,{user:{id:user.id,username:user.username,displayName:user.display_name},userToken:sessionToken,expiresAt:new Date(expiresAt).toISOString()});
+ }
+ if(device&&m==="POST"&&p==="/api/device/session/start"){
+  const b=await body(req),user=getDeviceUser(req,device),reservationId=id(b.reservationId);
+  if(!user)return fail(res,401,"Sign in to your ORBIT account again.");
+  if(user.suspended)return fail(res,403,"This account is suspended.");
+  if(!reservationId)return fail(res,400,"A valid reservation is required.");
+  const now=Date.now(),reservation=db.prepare("SELECT * FROM reservations WHERE id=? AND user_id=? AND status='confirmed' AND computer_id=?").get(reservationId,user.user_id,device.computer_id);
+  if(!reservation)return fail(res,403,"This reservation is not assigned to this workstation and account.");
+  if(now<Date.parse(reservation.starts_at)-15*60*1000||now>=Date.parse(reservation.ends_at))return fail(res,409,"This reservation is not currently available for check-in.");
+  if(db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status='active'").get(device.computer_id))return fail(res,409,"This workstation already has an active session.");
+  if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status='active'").get(user.user_id))return fail(res,409,"This account already has an active session.");
+  const policy=db.prepare("SELECT max_session_minutes FROM user_policies WHERE user_id=?").get(user.user_id),limit=policy?policy.max_session_minutes:120;
+  const expiresAt=new Date(Math.min(Date.parse(reservation.ends_at),now+limit*60000)).toISOString();
+  const result=db.prepare("INSERT INTO computer_sessions(user_id,computer_id,expires_at) VALUES(?,?,?)").run(user.user_id,device.computer_id,expiresAt);
+  if(!reservation.checked_in_at)db.prepare("UPDATE reservations SET checked_in_at=? WHERE id=? AND checked_in_at IS NULL").run(new Date(now).toISOString(),reservationId);
+  return send(res,201,{sessionId:Number(result.lastInsertRowid),user:{id:user.user_id,username:user.username,displayName:user.display_name},startedAt:new Date(now).toISOString(),expiresAt});
+ }
+ if(device&&m==="POST"&&p==="/api/device/session/end"){
+  const active=db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status='active'").get(device.computer_id);
+  if(!active)return send(res,200,{ok:true,ended:false});
+  const stamp=new Date().toISOString();db.prepare("UPDATE computer_sessions SET status='ended',ended_at=? WHERE id=? AND status='active'").run(stamp,active.id);
+  return send(res,200,{ok:true,ended:true,endedAt:stamp});
+ }
  const a=getAdmin(req);
  if(m==="GET"&&p==="/api/me")return a?send(res,200,{username:a.username,csrf:a.csrf}):fail(res,401,"Sign in required.");
  if(m==="POST"&&p==="/api/logout"){if(!a)return fail(res,401,"Sign in required.");if(!origin(req)||req.headers["x-orbit-csrf"]!==a.csrf)return fail(res,403,"Security check failed.");const t=cookie(req),h=crypto.createHash("sha256").update(t).digest("hex");db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return send(res,200,{ok:true},{"set-cookie":COOKIE+"=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"});}
  if(!a)return fail(res,401,"Sign in required.");if(!origin(req)||(m!=="GET"&&req.headers["x-orbit-csrf"]!==a.csrf))return fail(res,403,"Security check failed.");
+ let pairingMatch=p.match(/^\/api\/computers\/(\d+)\/pairing-code$/);
+ if(pairingMatch&&m==="POST"){
+  const computerId=id(pairingMatch[1]);if(!computerId||!db.prepare("SELECT id FROM computers WHERE id=?").get(computerId))return fail(res,404,"Computer not found.");
+  db.prepare("DELETE FROM device_pairing_codes WHERE computer_id=?").run(computerId);
+  const code=crypto.randomBytes(16).toString("hex").toUpperCase(),hash=crypto.createHash("sha256").update(code).digest("hex");
+  db.prepare("INSERT INTO device_pairing_codes(code_hash,computer_id,expires_at) VALUES(?,?,?)").run(hash,computerId,Date.now()+10*60*1000);
+  audit(a.id,"device.pairing_code","Pairing code generated for computer "+computerId);
+  return send(res,201,{code,expiresAt:new Date(Date.now()+10*60*1000).toISOString()});
+ }
+ let credentialsMatch=p.match(/^\/api\/users\/(\d+)\/credentials$/);
+ if(credentialsMatch&&m==="POST"){
+  const userId=id(credentialsMatch[1]),b=await body(req);if(!userId||!db.prepare("SELECT id FROM users WHERE id=?").get(userId))return fail(res,404,"User not found.");
+  if(typeof b.password!=="string"||b.password.length<12||b.password.length>200)return fail(res,400,"User password must be 12 to 200 characters.");
+  const password=hashPassword(b.password);
+  db.prepare("INSERT INTO user_credentials(user_id,password_salt,password_hash,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET password_salt=excluded.password_salt,password_hash=excluded.password_hash,updated_at=CURRENT_TIMESTAMP").run(userId,password.salt,password.hash);
+  db.prepare("DELETE FROM device_user_sessions WHERE user_id=?").run(userId);
+  audit(a.id,"user.credentials_update","Credentials updated for user "+userId);
+  return send(res,200,{ok:true});
+ }
+ let revokeMatch=p.match(/^\/api\/devices\/(\d+)\/revoke$/);
+ if(revokeMatch&&m==="POST"){
+  const deviceId=id(revokeMatch[1]);if(!deviceId)return fail(res,400,"Invalid device ID.");
+  const result=db.prepare("UPDATE workstation_devices SET active=0 WHERE id=?").run(deviceId);if(!result.changes)return fail(res,404,"Device not found.");
+  db.prepare("DELETE FROM device_user_sessions WHERE device_id=?").run(deviceId);
+  audit(a.id,"device.revoke","Device "+deviceId+" revoked");
+  return send(res,200,{ok:true});
+ }
+
  if(m==="GET"&&p==="/api/dashboard")return send(res,200,{computers:db.prepare("SELECT COUNT(*) n FROM computers").get().n,onlineComputers:db.prepare("SELECT COUNT(*) n FROM computers WHERE status='online'").get().n,users:db.prepare("SELECT COUNT(*) n FROM users").get().n,activeSessions:db.prepare("SELECT COUNT(*) n FROM computer_sessions WHERE status='active'").get().n,upcomingReservations:db.prepare("SELECT COUNT(*) n FROM reservations WHERE status='confirmed' AND starts_at>=?").get(new Date().toISOString()).n});
  if(p==="/api/locations"&&m==="GET")return send(res,200,db.prepare("SELECT l.*,COUNT(DISTINCT r.id) room_count,COUNT(DISTINCT c.id) computer_count FROM locations l LEFT JOIN rooms r ON r.location_id=l.id LEFT JOIN computers c ON c.room_id=r.id GROUP BY l.id ORDER BY l.name").all());
  if(p==="/api/locations"&&m==="POST"){const b=await body(req);if(!text(b.name,100))return fail(res,400,"Location name is required.");const opening=b.openingTime||null,closing=b.closingTime||null;if((opening&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(opening))||(closing&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(closing)))return fail(res,400,"Opening and closing times must use HH:MM.");try{const r=db.prepare("INSERT INTO locations(name,address,opening_time,closing_time) VALUES(?,?,?,?)").run(b.name.trim(),text(b.address,250)?b.address.trim():null,opening,closing);audit(a.id,"location.create",b.name);return send(res,201,{id:Number(r.lastInsertRowid)});}catch(e){if(String(e.message).includes("UNIQUE"))return fail(res,409,"A location with that name already exists.");throw e;}}
