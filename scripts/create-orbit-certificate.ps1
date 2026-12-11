@@ -23,6 +23,7 @@ if ($password.Length -lt 12) {
 
 Export-PfxCertificate -Cert $certificate -FilePath $pfxPath -Password $password -Force | Out-Null
 Export-Certificate -Cert $certificate -FilePath $cerPath -Force | Out-Null
+Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\Root" | Out-Null
 
 Write-Host ""
 Write-Host "ORBIT TLS certificate created."
