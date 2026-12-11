@@ -3,9 +3,13 @@ const http=require("node:http"),https=require("node:https"),fs=require("node:fs"
 const {db,databasePath}=require("./database");
 const HOST=process.env.ORBIT_HOST||"127.0.0.1",PORT=Number.parseInt(process.env.ORBIT_PORT||"3000",10),COOKIE="orbit_session",TTL=8*60*60*1000;
 const TLS_KEY=process.env.ORBIT_TLS_KEY_FILE,TLS_CERT=process.env.ORBIT_TLS_CERT_FILE;
+const TLS_PFX=process.env.ORBIT_TLS_PFX_FILE,TLS_PFX_PASSWORD=process.env.ORBIT_TLS_PFX_PASSWORD;
 const LOOPBACK_HOSTS=["127.0.0.1","::1","localhost"];
-if(!LOOPBACK_HOSTS.includes(HOST)&&(!TLS_KEY||!TLS_CERT))throw new Error("Remote network binding requires ORBIT_TLS_KEY_FILE and ORBIT_TLS_CERT_FILE. Keep ORBIT_HOST at 127.0.0.1 for local-only use.");
+const hasPem=Boolean(TLS_KEY&&TLS_CERT),hasPfx=Boolean(TLS_PFX&&TLS_PFX_PASSWORD);
 if(Boolean(TLS_KEY)!==Boolean(TLS_CERT))throw new Error("Set both ORBIT_TLS_KEY_FILE and ORBIT_TLS_CERT_FILE.");
+if(Boolean(TLS_PFX)!==Boolean(TLS_PFX_PASSWORD))throw new Error("Set both ORBIT_TLS_PFX_FILE and ORBIT_TLS_PFX_PASSWORD.");
+if(hasPem&&hasPfx)throw new Error("Choose either PEM key/certificate files or a PFX file, not both.");
+if(!LOOPBACK_HOSTS.includes(HOST)&&!hasPem&&!hasPfx)throw new Error("Remote network binding requires TLS. Set ORBIT_TLS_KEY_FILE and ORBIT_TLS_CERT_FILE, or ORBIT_TLS_PFX_FILE and ORBIT_TLS_PFX_PASSWORD.");
 if(!Number.isInteger(PORT)||PORT<1||PORT>65535)throw new Error("ORBIT_PORT must be between 1 and 65535.");
 const send=(res,status,data,headers={})=>{const body=JSON.stringify(data);res.writeHead(status,{"content-type":"application/json; charset=utf-8","content-length":Buffer.byteLength(body),"cache-control":"no-store","x-content-type-options":"nosniff",...headers});res.end(body);};
 const fail=(res,status,error)=>send(res,status,{error});
@@ -298,7 +302,8 @@ x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,
  return fail(res,404,"Endpoint not found.");
 }
 const handler=async(req,res)=>{try{await route(req,res);}catch(e){console.error(e);if(!res.headersSent)fail(res,500,"The server could not complete that request.");else res.destroy();}};
-const server=TLS_KEY&&TLS_CERT?https.createServer({key:fs.readFileSync(TLS_KEY),cert:fs.readFileSync(TLS_CERT)},handler):http.createServer(handler);
-server.listen(PORT,HOST,()=>{console.log("\nORBIT Server is running\nDashboard: http://"+HOST+":"+PORT+"/\nHealth:    http://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
+const tlsOptions=hasPfx?{pfx:fs.readFileSync(TLS_PFX),passphrase:TLS_PFX_PASSWORD}:hasPem?{key:fs.readFileSync(TLS_KEY),cert:fs.readFileSync(TLS_CERT)}:null;
+const server=tlsOptions?https.createServer(tlsOptions,handler):http.createServer(handler);
+server.listen(PORT,HOST,()=>{const scheme=tlsOptions?"https":"http";console.log("\nORBIT Server is running\nDashboard: "+scheme+"://"+HOST+":"+PORT+"/\nHealth:    "+scheme+"://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
 function shutdown(signal){console.log("Received "+signal+"; shutting down.");server.close(()=>{db.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
 process.on("SIGINT",()=>shutdown("SIGINT"));process.on("SIGTERM",()=>shutdown("SIGTERM"));

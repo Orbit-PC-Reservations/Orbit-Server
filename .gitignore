@@ -1,4 +1,5 @@
-# Local database files
+# Local database files and private TLS material
+data/tls/
 runtimes/node/data/
 *.sqlite
 *.sqlite-shm

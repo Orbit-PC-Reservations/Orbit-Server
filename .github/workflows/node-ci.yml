@@ -19,6 +19,16 @@ jobs:
       - name: Check JavaScript syntax
         working-directory: runtimes/node
         run: npm run check
+      - name: Check Windows TLS scripts
+        shell: pwsh
+        run: |
+          $files = @('scripts/create-orbit-certificate.ps1', 'scripts/run-orbit-network.ps1')
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          }
       - name: Run integration tests
         working-directory: runtimes/node
         run: npm test
