@@ -92,6 +92,21 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(users.data.length, 1);
   });
 
+  await t.test("overlapping reservations are rejected", async () => {
+    const users = await api("/api/users");
+    const computers = await api("/api/computers");
+    const other = await api("/api/users", { method: "POST", body: JSON.stringify({ username: "student2", displayName: "Second Student" }) });
+    assert.equal(other.response.status, 201);
+    const start = new Date(Date.now() + 86400000).toISOString();
+    const end = new Date(Date.now() + 90000000).toISOString();
+    const first = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[0].id, computerId: computers.data[0].id, startsAt: start, endsAt: end }) });
+    assert.equal(first.response.status, 201);
+    const sameUser = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: users.data[0].id, startsAt: start, endsAt: end }) });
+    assert.equal(sameUser.response.status, 409);
+    const sameComputer = await api("/api/reservations", { method: "POST", body: JSON.stringify({ userId: other.data.id, computerId: computers.data[0].id, startsAt: start, endsAt: end }) });
+    assert.equal(sameComputer.response.status, 409);
+  });
+
   await t.test("session start and end are tracked", async () => {
     const computers = await api("/api/computers");
     const users = await api("/api/users");
@@ -100,6 +115,10 @@ test("ORBIT local admin MVP", async t => {
       body: JSON.stringify({ computerId: computers.data[0].id, userId: users.data[0].id })
     });
     assert.equal(start.response.status, 201);
+    const secondComputer = await api("/api/computers", { method: "POST", body: JSON.stringify({ name: "TEST-PC-2" }) });
+    assert.equal(secondComputer.response.status, 201);
+    const duplicateUser = await api("/api/sessions", { method: "POST", body: JSON.stringify({ computerId: secondComputer.data.id, userId: users.data[0].id }) });
+    assert.equal(duplicateUser.response.status, 409);
     const end = await api("/api/sessions/" + start.data.id + "/end", { method: "POST", body: "{}" });
     assert.equal(end.response.status, 200);
   });
