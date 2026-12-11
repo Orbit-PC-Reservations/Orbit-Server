@@ -1,44 +1,49 @@
 # ORBIT Server
 
-ORBIT is a Windows-first computer-reservation and public-access computer management server.
+ORBIT is a Windows-first computer-management and reservation system for libraries, schools, and public-access computer labs.
 
-The project is being prepared to support two interchangeable server runtimes:
+## Current development build
 
-- **Node.js** — `runtimes/node`
-- **Java** — `runtimes/java` (Java 8-compatible)
+The supported runtime is **Node.js only**. ORBIT uses Node's built-in SQLite module, so this MVP does not need MariaDB, a separate database server, or npm packages.
 
-Both runtimes are intended to implement the same HTTP API contract and share the same data model. The existing Perl/Libki application is retained during the transition as the behavioral reference; the new runtime starters are not yet feature-complete replacements.
+The first functional milestone includes:
 
-## Development status
-
-The Node.js and Java starters currently expose a small health endpoint at `GET /health`. Authentication, reservations, client management, session handling, database access, and full Libki API compatibility are future implementation work.
+- First-run administrator setup and sign-in.
+- Password hashing and administrator sessions.
+- SQLite database created automatically in `runtimes/node/data/orbit.sqlite`.
+- Computer records and status management.
+- User directory records.
+- Reservation creation and status management.
+- Manual session start/end tracking.
+- Administrator activity log.
+- Responsive web administration dashboard.
 
 ## Requirements
 
-- Node.js 22 or newer for the Node.js runtime.
-- A JDK (Java Development Kit) for the Java runtime. The Java code is compatible with Java 8; a JDK is required to compile it.
-- No separate database server or Maven installation is needed for these initial health-check starters.
+- Windows 10 or newer.
+- Node.js 22.13 or newer (Node.js 26 is supported).
+- No separate database installation is required.
 
-## Run on Windows
+## Start ORBIT
 
-From the repository root, either double-click `scripts\run-orbit.cmd` and choose a runtime, or run one directly:
+1. Extract the repository.
+2. Double-click `scripts\run-orbit.cmd`.
+3. Keep the terminal window open.
+4. Open [http://127.0.0.1:3000](http://127.0.0.1:3000).
+5. On first launch, create an administrator account with a password of at least 12 characters.
 
-```bat
-scripts\run-node.cmd
-```
+Health check: [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health).
 
-or
+## Configuration
 
-```bat
-scripts\run-java.cmd
-```
+- `ORBIT_HOST` — bind address; defaults to `127.0.0.1` (local computer only).
+- `ORBIT_PORT` — HTTP port; defaults to `3000`.
+- `ORBIT_DATA_DIR` — optional SQLite data directory; defaults to `runtimes/node/data`.
 
-The default address is `http://127.0.0.1:3000/health`. Set `ORBIT_HOST` and `ORBIT_PORT` to override the bind address and port.
+Keep the default localhost binding. This development build uses local HTTP and is not ready to be exposed directly to the public internet.
 
-## Architecture
+## Development status
 
-See [docs/dual-runtime.md](docs/dual-runtime.md) for the runtime strategy and migration plan. The shared API contract starts at [runtime-contract/openapi.yaml](runtime-contract/openapi.yaml).
+This is an early functional MVP, not a finished production computer-management platform. It does not yet include Windows client software, automatic client heartbeats, end-user authentication, remote workstation controls, enforced time limits, notifications, high availability, or a production Windows service installer. Those are later milestones.
 
-## Important
-
-These development starters are not production computer-management servers yet. They do not currently implement the original application's security, database, reservation, or client-management features.
+Legacy Perl source is retained separately as reference material. The new Node.js application is an independent implementation and is not yet feature-compatible with the legacy application.

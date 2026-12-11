@@ -1,43 +1,91 @@
 openapi: 3.1.0
 info:
   title: ORBIT Server API
-  version: 0.1.0
-  description: Shared HTTP contract for the Node.js and Java ORBIT server implementations.
+  version: 0.2.0
+  description: Initial Node.js API contract for the ORBIT computer-management MVP.
 servers:
   - url: http://127.0.0.1:3000
 paths:
   /health:
     get:
       operationId: getHealth
-      summary: Check whether the server process is running
+      summary: Check server health
       responses:
         "200":
           description: Server is running
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Health"
-components:
-  schemas:
-    Health:
-      type: object
-      required:
-        - status
-        - application
-        - runtime
-        - version
-      properties:
-        status:
-          type: string
-          const: ok
-        application:
-          type: string
-          const: ORBIT Server
-        runtime:
-          type: string
-          enum:
-            - node
-            - java
-        version:
-          type: string
-          example: 0.1.0
+                type: object
+                required: [status, application, runtime, version]
+                properties:
+                  status: { type: string, const: ok }
+                  application: { type: string, const: ORBIT Server }
+                  runtime: { type: string, const: node }
+                  version: { type: string }
+  /api/setup/status:
+    get:
+      summary: Check whether initial administrator setup is required
+      responses:
+        "200":
+          description: Setup state
+  /api/setup:
+    post:
+      summary: Create the first administrator (local connection only)
+      responses:
+        "201": { description: Administrator created and signed in }
+        "403": { description: Setup not allowed from this connection }
+        "409": { description: Setup already completed }
+  /api/login:
+    post:
+      summary: Create an administrator session
+      responses:
+        "200": { description: Signed in }
+        "401": { description: Invalid credentials }
+  /api/me:
+    get:
+      summary: Get the current administrator session
+      responses:
+        "200": { description: Current administrator }
+        "401": { description: Sign in required }
+  /api/dashboard:
+    get:
+      summary: Get dashboard totals
+      responses:
+        "200": { description: Dashboard counters }
+  /api/computers:
+    get:
+      summary: List computers
+      responses:
+        "200": { description: Computer records }
+    post:
+      summary: Register a computer
+      responses:
+        "201": { description: Computer created }
+  /api/users:
+    get:
+      summary: List user directory records
+      responses:
+        "200": { description: User records }
+    post:
+      summary: Create a user directory record
+      responses:
+        "201": { description: User created }
+  /api/reservations:
+    get:
+      summary: List reservations
+      responses:
+        "200": { description: Reservation records }
+    post:
+      summary: Create a reservation
+      responses:
+        "201": { description: Reservation created }
+  /api/sessions:
+    get:
+      summary: List computer sessions
+      responses:
+        "200": { description: Session records }
+    post:
+      summary: Start a computer session
+      responses:
+        "201": { description: Session started }

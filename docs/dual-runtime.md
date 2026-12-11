@@ -1,45 +1,38 @@
-# Dual-runtime architecture
+# ORBIT Node.js architecture
 
-## Goal
+## Runtime
 
-Provide two independently runnable ORBIT server implementations—one for Node.js and one for Java—without requiring both runtimes to be installed on the same host. An operator chooses which implementation to run. Both implementations must expose the same HTTP API and persist the same domain data.
+ORBIT's active implementation is Node.js. It uses the built-in HTTP server, cryptography APIs, and SQLite module. No separate database server or npm dependency is required for the current MVP.
 
-## Current repository baseline
+## Data
 
-The existing application is a Perl/Catalyst service. Its dependency manifests, application bootstrap, database model, and API controllers are Perl-based. The database layer uses MySQL-compatible connectivity. Java and Node.js cannot execute this Perl application directly; supporting them means implementing compatible services in those languages.
+SQLite database location defaults to `runtimes/node/data/orbit.sqlite`. Set `ORBIT_DATA_DIR` to place the database in a different directory. The schema is initialized automatically when the server starts.
 
-The Perl application remains the behavior reference during migration. Do not remove it until the replacement implementations have passed compatibility and migration tests.
+The first schema includes administrator accounts and sessions, user directory records, computers, reservations, computer sessions, and an administrator audit log.
 
-## Runtime layout
+## Security baseline
 
-- `runtimes/node`: Node.js implementation.
-- `runtimes/java`: Java implementation.
-- `runtime-contract/openapi.yaml`: language-neutral HTTP contract.
-- `docs`: architecture and migration notes.
+- The server binds to `127.0.0.1` by default.
+- Initial administrator creation is restricted to a local connection and is available only before an administrator exists.
+- Administrator passwords are stored as salted scrypt hashes.
+- Browser administrator sessions use random tokens stored as SHA-256 hashes in the database.
+- Session cookies are HttpOnly and SameSite=Strict.
+- Mutating authenticated API requests require a per-session CSRF token.
+- Do not expose this development server directly to the public internet. Remote access requires a reviewed HTTPS deployment, firewall rules, secure configuration, and operational hardening.
 
-## Compatibility rules
+## API conventions
 
-1. Define every public endpoint in the OpenAPI contract before implementing it in either runtime.
-2. Keep request fields, response fields, status codes, authentication rules, and error formats consistent.
-3. Use the same database engine and schema during the first migration phase to avoid introducing data conversion at the same time as the language rewrite.
-4. Add shared contract tests that run against both implementations.
-5. Do not claim feature parity until authentication, client registration/heartbeat, reservations, sessions, administration, settings, and scheduled jobs have equivalent tests.
-6. Keep secrets out of source control. Read runtime configuration from environment variables or a protected configuration file.
+The current API is implemented in `runtimes/node/src/server.js`. The contract file is maintained in `runtime-contract/openapi.yaml`. Keep validation, response codes, and authorization consistent as endpoints are added.
 
-## First milestone
+## Milestones
 
-Both starters expose `GET /health` with the same response shape and configurable host/port. This proves the two processes can start independently; it is not yet a replacement for the Perl service.
+1. **Local admin MVP:** setup, sign-in, dashboard, SQLite, computers, users, reservations, manual sessions, audit history.
+2. **Client agent:** authenticated workstation registration, heartbeats, health state, and secure enrollment.
+3. **End-user workflows:** user authentication, reservation check-in, session time limits, and automatic session expiry.
+4. **Operations:** reporting, configuration, backups, migration tools, logging, and upgrade support.
+5. **Windows deployment:** installer, service lifecycle, firewall guidance, backup/restore, and signed release packaging.
+6. **Compatibility:** review original application behavior and implement/test any required Libki-compatible endpoints before claiming feature parity.
 
-## Migration phases
+## Current limitations
 
-1. Runtime bootstraps and health checks.
-2. Database connection and schema/version checks.
-3. Authentication and session handling.
-4. Client registration, status/heartbeat, and administrative actions.
-5. Reservations, time accounting, and user workflows.
-6. Reporting, scheduled jobs, printing integrations, and remaining endpoints.
-7. Shared compatibility suite and Windows service installers.
-
-## Windows notes
-
-The starter scripts are convenience launchers, not Windows service installers. Production packaging should later add a service wrapper, secure configuration storage, log rotation, firewall guidance, and a supported upgrade/rollback process.
+This is an early MVP. It does not yet install a Windows client, automatically discover computers, enforce reservation conflicts or session limits, provide end-user authentication, remotely control workstations, or provide production service packaging.
