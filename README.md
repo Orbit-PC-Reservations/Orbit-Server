@@ -1,25 +1,27 @@
 # ORBIT Server
 
-ORBIT is a computer-reservation and public-access computer management server, being developed for Windows-first deployments.
+ORBIT is a Windows-first computer-reservation and public-access computer management server.
 
 The project is being prepared to support two interchangeable server runtimes:
 
 - **Node.js** — `runtimes/node`
 - **Java** — `runtimes/java`
 
-Both runtimes will implement the same HTTP API contract and use the same database model. The existing Perl/Libki application is retained during the transition as the behavioral reference; the new runtime starters are not yet feature-complete replacements.
+Both runtimes are intended to implement the same HTTP API contract and share the same data model. The existing Perl/Libki application is retained during the transition as the behavioral reference; the new runtime starters are not yet feature-complete replacements.
 
 ## Development status
 
 The Node.js and Java starters currently expose a small health endpoint at `GET /health`. Authentication, reservations, client management, session handling, database access, and full Libki API compatibility are future implementation work.
 
-## Run a starter on Windows
+## Requirements
 
-Requirements:
 - Node.js 22 or newer for the Node.js runtime.
-- JDK 21 and Maven for the Java runtime.
+- JDK 21 or newer for the Java runtime.
+- No separate database server or Maven installation is needed for these initial health-check starters.
 
-From the repository root, run one of:
+## Run on Windows
+
+From the repository root, either double-click `scripts\run-orbit.cmd` and choose a runtime, or run one directly:
 
 ```bat
 scripts\run-node.cmd
@@ -39,4 +41,4 @@ See [docs/dual-runtime.md](docs/dual-runtime.md) for the runtime strategy and mi
 
 ## Important
 
-Do not use this development starter as a production computer-management server yet. It does not currently implement the original application's security, database, reservation, or client-management features.
+These development starters are not production computer-management servers yet. They do not currently implement the original application's security, database, reservation, or client-management features.
