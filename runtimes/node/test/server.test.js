@@ -305,6 +305,19 @@ test("ORBIT local admin MVP", async t => {
     });
     assert.equal(reservation.response.status, 201);
     const sessionHeaders = { ...deviceHeaders, "x-orbit-user-session": loginData.userToken };
+    const markMaintenance = await api("/api/computers/" + computer.id, {
+      method: "PATCH", body: JSON.stringify({ status: "maintenance" })
+    });
+    assert.equal(markMaintenance.response.status, 200);
+    const blockedStart = await fetch(baseUrl + "/api/device/session/start", {
+      method: "POST", headers: sessionHeaders,
+      body: JSON.stringify({ reservationId: reservation.data.id })
+    });
+    assert.equal(blockedStart.status, 409);
+    const restoreComputer = await api("/api/computers/" + computer.id, {
+      method: "PATCH", body: JSON.stringify({ status: "online" })
+    });
+    assert.equal(restoreComputer.response.status, 200);
     const start = await fetch(baseUrl + "/api/device/session/start", {
       method: "POST", headers: sessionHeaders,
       body: JSON.stringify({ reservationId: reservation.data.id })
