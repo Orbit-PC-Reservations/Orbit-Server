@@ -1,7 +1,11 @@
 "use strict";
-const http=require("node:http"),fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");
+const http=require("node:http"),https=require("node:https"),fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");
 const {db,databasePath}=require("./database");
 const HOST=process.env.ORBIT_HOST||"127.0.0.1",PORT=Number.parseInt(process.env.ORBIT_PORT||"3000",10),COOKIE="orbit_session",TTL=8*60*60*1000;
+const TLS_KEY=process.env.ORBIT_TLS_KEY_FILE,TLS_CERT=process.env.ORBIT_TLS_CERT_FILE;
+const LOOPBACK_HOSTS=["127.0.0.1","::1","localhost"];
+if(!LOOPBACK_HOSTS.includes(HOST)&&(!TLS_KEY||!TLS_CERT))throw new Error("Remote network binding requires ORBIT_TLS_KEY_FILE and ORBIT_TLS_CERT_FILE. Keep ORBIT_HOST at 127.0.0.1 for local-only use.");
+if(Boolean(TLS_KEY)!==Boolean(TLS_CERT))throw new Error("Set both ORBIT_TLS_KEY_FILE and ORBIT_TLS_CERT_FILE.");
 if(!Number.isInteger(PORT)||PORT<1||PORT>65535)throw new Error("ORBIT_PORT must be between 1 and 65535.");
 const send=(res,status,data,headers={})=>{const body=JSON.stringify(data);res.writeHead(status,{"content-type":"application/json; charset=utf-8","content-length":Buffer.byteLength(body),"cache-control":"no-store","x-content-type-options":"nosniff",...headers});res.end(body);};
 const fail=(res,status,error)=>send(res,status,{error});
@@ -100,7 +104,7 @@ async function route(req,res){
  if(device&&m==="POST"&&p==="/api/device/heartbeat"){
   const now=new Date().toISOString();
   db.prepare("UPDATE workstation_devices SET last_seen=? WHERE id=?").run(now,device.id);
-  db.prepare("UPDATE computers SET status='online',last_seen=? WHERE id=?").run(now,device.computer_id);
+  db.prepare("UPDATE computers SET status=CASE WHEN status='maintenance' THEN status ELSE 'online' END,last_seen=? WHERE id=?").run(now,device.computer_id);
   const active=db.prepare("SELECT id,expires_at FROM computer_sessions WHERE computer_id=? AND status='active'").get(device.computer_id);
   if(active&&active.expires_at&&Date.parse(active.expires_at)<=Date.now())db.prepare("UPDATE computer_sessions SET status='ended',ended_at=? WHERE id=? AND status='active'").run(now,active.id);
   const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(device.computer_id);
@@ -264,7 +268,8 @@ x=p.match(/^\/api\/users\/(\d+)$/);if(x){const n=id(x[1]);if(!n)return fail(res,
  if(p==="/api/audit"&&m==="GET")return send(res,200,db.prepare("SELECT l.*,a.username FROM audit_log l LEFT JOIN admins a ON a.id=l.admin_id ORDER BY l.id DESC LIMIT 100").all());
  return fail(res,404,"Endpoint not found.");
 }
-const server=http.createServer(async(req,res)=>{try{await route(req,res);}catch(e){console.error(e);if(!res.headersSent)fail(res,500,"The server could not complete that request.");else res.destroy();}});
+const handler=async(req,res)=>{try{await route(req,res);}catch(e){console.error(e);if(!res.headersSent)fail(res,500,"The server could not complete that request.");else res.destroy();}};
+const server=TLS_KEY&&TLS_CERT?https.createServer({key:fs.readFileSync(TLS_KEY),cert:fs.readFileSync(TLS_CERT)},handler):http.createServer(handler);
 server.listen(PORT,HOST,()=>{console.log("\nORBIT Server is running\nDashboard: http://"+HOST+":"+PORT+"/\nHealth:    http://"+HOST+":"+PORT+"/health\nDatabase:  "+databasePath+"\nCreate your administrator from this computer on first launch.\nKeep this window open while ORBIT is running.\n");});
 function shutdown(signal){console.log("Received "+signal+"; shutting down.");server.close(()=>{db.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
 process.on("SIGINT",()=>shutdown("SIGINT"));process.on("SIGTERM",()=>shutdown("SIGTERM"));
