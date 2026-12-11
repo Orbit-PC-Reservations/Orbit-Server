@@ -280,6 +280,18 @@ test("ORBIT local admin MVP", async t => {
     const loginData = await login.json();
     assert.equal(loginData.user.username, "device-user");
     assert.equal(typeof loginData.userToken, "string");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const badLogin = await fetch(baseUrl + "/api/device/user/login", {
+        method: "POST", headers: deviceHeaders,
+        body: JSON.stringify({ username: "unknown-user", password: "incorrect-password" })
+      });
+      assert.equal(badLogin.status, 401);
+    }
+    const throttled = await fetch(baseUrl + "/api/device/user/login", {
+      method: "POST", headers: deviceHeaders,
+      body: JSON.stringify({ username: "unknown-user", password: "incorrect-password" })
+    });
+    assert.equal(throttled.status, 429);
 
     const startsAt = new Date(Date.now() - 2 * 60 * 1000).toISOString();
     const endsAt = new Date(Date.now() + 45 * 60 * 1000).toISOString();
