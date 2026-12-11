@@ -24,6 +24,31 @@ async function route(req,res){
  if(m==="GET"&&p==="/api/setup/status")return send(res,200,{setupRequired:db.prepare("SELECT COUNT(*) n FROM admins").get().n===0});
  if(m==="POST"&&p==="/api/setup"){if(!local(req))return fail(res,403,"Initial setup is only allowed from this computer.");if(!origin(req))return fail(res,403,"Invalid origin.");const b=await body(req);if(db.prepare("SELECT COUNT(*) n FROM admins").get().n)return fail(res,409,"Setup already completed.");if(!text(b.username,32)||b.username.trim().length<3)return fail(res,400,"Username must be 3 to 32 characters.");if(typeof b.password!=="string"||b.password.length<12||b.password.length>200)return fail(res,400,"Password must be at least 12 characters.");const pw=hashPassword(b.password),r=db.prepare("INSERT INTO admins(username,password_salt,password_hash) VALUES(?,?,?)").run(b.username.trim(),pw.salt,pw.hash),s=newSession(Number(r.lastInsertRowid));audit(Number(r.lastInsertRowid),"admin.setup","Initial administrator created");return send(res,201,{ok:true,username:b.username.trim(),csrf:s.csrf},{"set-cookie":setCookie(s.token)});}
  if(m==="POST"&&p==="/api/login"){if(!origin(req))return fail(res,403,"Invalid origin.");const b=await body(req);if(!text(b.username,32)||typeof b.password!=="string")return fail(res,400,"Enter username and password.");const a=db.prepare("SELECT * FROM admins WHERE username=?").get(b.username.trim());if(!a||!verify(b.password,a.password_salt,a.password_hash))return fail(res,401,"Incorrect username or password.");const s=newSession(a.id);audit(a.id,"admin.login","Administrator signed in");return send(res,200,{ok:true,username:a.username,csrf:s.csrf},{"set-cookie":setCookie(s.token)});}
+
+ if(m==="GET"&&p==="/guest"){res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"});return fs.createReadStream(path.resolve(__dirname,"../public/guest.html")).pipe(res);}
+ if(m==="GET"&&p==="/api/guest/computers")return send(res,200,db.prepare("SELECT id,name,location FROM computers WHERE status='online' ORDER BY location,name").all());
+ if(m==="POST"&&p==="/api/guest/reservations"){
+  if(!origin(req))return fail(res,403,"Invalid origin.");const b=await body(req);
+  if(!text(b.code,32)||!text(b.guestName,80))return fail(res,400,"Enter your guest pass and name.");
+  const start=Date.parse(b.startsAt),end=Date.parse(b.endsAt),now=Date.now();
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<now-60000||end<=start||end-start>8*60*60*1000)return fail(res,400,"Choose a future time slot no longer than 8 hours.");
+  if(start-now>30*24*60*60*1000)return fail(res,400,"Reservations can only be made up to 30 days ahead.");
+  const codeHash=crypto.createHash("sha256").update(b.code.trim().toUpperCase()).digest("hex");
+  const pass=db.prepare("SELECT * FROM guest_passes WHERE code_hash=? AND active=1").get(codeHash);
+  if(!pass||Date.parse(pass.expires_at)<=now)return fail(res,403,"That guest pass is invalid, expired, or disabled.");
+  if(pass.bookings_count>=pass.max_bookings)return fail(res,409,"This guest pass has reached its booking limit.");
+  let computerId=b.computerId?id(b.computerId):null;
+  if(computerId){const c=db.prepare("SELECT id,status FROM computers WHERE id=?").get(computerId);if(!c||c.status!=="online")return fail(res,409,"That computer is not available for guest booking.");}
+  else{const available=db.prepare("SELECT c.id FROM computers c WHERE c.status='online' AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.computer_id=c.id AND r.status='confirmed' AND r.starts_at<? AND r.ends_at>?) ORDER BY c.name LIMIT 1").get(new Date(end).toISOString(),new Date(start).toISOString());if(!available)return fail(res,409,"No computers are available for that time.");computerId=available.id;}
+  const starts=new Date(start).toISOString(),ends=new Date(end).toISOString();
+  const conflict=db.prepare("SELECT id FROM reservations WHERE computer_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(computerId,ends,starts);
+  if(conflict)return fail(res,409,"That computer is already reserved during that time.");
+  let userId=pass.user_id;if(!userId){const username="guest-"+crypto.randomUUID();const user=db.prepare("INSERT INTO users(username,display_name,notes) VALUES(?,?,?)").run(username,b.guestName.trim(),"Temporary guest account created from guest pass "+pass.id);userId=Number(user.lastInsertRowid);db.prepare("UPDATE guest_passes SET user_id=? WHERE id=?").run(userId,pass.id);}
+  const booking=db.prepare("INSERT INTO reservations(user_id,computer_id,starts_at,ends_at,notes) VALUES(?,?,?,?,?)").run(userId,computerId,starts,ends,"Guest booking via pass "+pass.id);
+  db.prepare("UPDATE guest_passes SET bookings_count=bookings_count+1 WHERE id=?").run(pass.id);
+  return send(res,201,{ok:true,reservationId:Number(booking.lastInsertRowid),computer:db.prepare("SELECT name,location FROM computers WHERE id=?").get(computerId),startsAt:starts,endsAt:ends});
+ }
+
  const a=getAdmin(req);
  if(m==="GET"&&p==="/api/me")return a?send(res,200,{username:a.username,csrf:a.csrf}):fail(res,401,"Sign in required.");
  if(m==="POST"&&p==="/api/logout"){if(!a)return fail(res,401,"Sign in required.");if(!origin(req)||req.headers["x-orbit-csrf"]!==a.csrf)return fail(res,403,"Security check failed.");const t=cookie(req),h=crypto.createHash("sha256").update(t).digest("hex");db.prepare("DELETE FROM admin_sessions WHERE token_hash=?").run(h);return send(res,200,{ok:true},{"set-cookie":COOKIE+"=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"});}
@@ -41,6 +66,17 @@ async function route(req,res){
  if(p==="/api/sessions"&&m==="GET")return send(res,200,db.prepare("SELECT s.*,u.username,u.display_name,c.name computer_name FROM computer_sessions s JOIN users u ON u.id=s.user_id JOIN computers c ON c.id=s.computer_id ORDER BY s.started_at DESC LIMIT 500").all());
  if(p==="/api/sessions"&&m==="POST"){const b=await body(req),uid=id(b.userId),cid=id(b.computerId);if(!uid||!cid)return fail(res,400,"Choose a user and computer.");if(!db.prepare("SELECT id FROM users WHERE id=?").get(uid)||!db.prepare("SELECT id FROM computers WHERE id=?").get(cid))return fail(res,400,"User or computer not found.");const computer=db.prepare("SELECT status FROM computers WHERE id=?").get(cid);if(computer.status==="maintenance")return fail(res,409,"Computer is in maintenance.");if(db.prepare("SELECT id FROM computer_sessions WHERE computer_id=? AND status=?").get(cid,"active"))return fail(res,409,"Computer already has an active session.");if(db.prepare("SELECT id FROM computer_sessions WHERE user_id=? AND status=?").get(uid,"active"))return fail(res,409,"User already has an active session.");const r=db.prepare("INSERT INTO computer_sessions(user_id,computer_id) VALUES(?,?)").run(uid,cid);db.prepare("UPDATE computers SET status='online',last_seen=CURRENT_TIMESTAMP WHERE id=?").run(cid);audit(a.id,"session.start","Session "+r.lastInsertRowid);return send(res,201,{id:Number(r.lastInsertRowid)});}
  x=p.match(/^\/api\/sessions\/(\d+)\/end$/);if(x&&m==="POST"){const n=id(x[1]);if(!n)return fail(res,400,"Invalid session ID.");const s=db.prepare("SELECT id FROM computer_sessions WHERE id=? AND status='active'").get(n);if(!s)return fail(res,404,"Active session not found.");db.prepare("UPDATE computer_sessions SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").run(n);audit(a.id,"session.end","Session "+n);return send(res,200,{ok:true});}
+
+ if(p==="/api/guest-passes"&&m==="GET")return send(res,200,db.prepare("SELECT id,guest_name,expires_at,max_bookings,bookings_count,active,created_at FROM guest_passes ORDER BY id DESC LIMIT 200").all());
+ if(p==="/api/guest-passes"&&m==="POST"){
+  const b=await body(req),hours=Number(b.expiresInHours||24),limit=Number(b.maxBookings||1),guestName=text(b.guestName,80)?b.guestName.trim():"Guest";
+  if(!Number.isInteger(hours)||hours<1||hours>168||!Number.isInteger(limit)||limit<1||limit>10)return fail(res,400,"Pass expiry must be 1–168 hours and booking limit 1–10.");
+  const code=crypto.randomBytes(6).toString("hex").toUpperCase(),hash=crypto.createHash("sha256").update(code).digest("hex"),expires=new Date(Date.now()+hours*60*60*1000).toISOString();
+  const r=db.prepare("INSERT INTO guest_passes(code_hash,guest_name,expires_at,max_bookings) VALUES(?,?,?,?)").run(hash,guestName,expires,limit);
+  audit(a.id,"guest_pass.create","Guest pass "+r.lastInsertRowid+" created");return send(res,201,{id:Number(r.lastInsertRowid),code,guestName,expiresAt:expires,maxBookings:limit});
+ }
+ let gp=p.match(/^\/api\/guest-passes\/(\d+)$/);if(gp&&m==="PATCH"){const n=id(gp[1]),b=await body(req);if(!n||typeof b.active!=="boolean")return fail(res,400,"Invalid guest pass update.");const r=db.prepare("UPDATE guest_passes SET active=? WHERE id=?").run(b.active?1:0,n);if(!r.changes)return fail(res,404,"Guest pass not found.");audit(a.id,"guest_pass.update","Guest pass "+n+" "+(b.active?"enabled":"disabled"));return send(res,200,{ok:true});}
+
  if(p==="/api/audit"&&m==="GET")return send(res,200,db.prepare("SELECT l.*,a.username FROM audit_log l LEFT JOIN admins a ON a.id=l.admin_id ORDER BY l.id DESC LIMIT 100").all());
  return fail(res,404,"Endpoint not found.");
 }
