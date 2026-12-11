@@ -41,6 +41,7 @@ async function route(req,res){
   if(computerId){const c=db.prepare("SELECT id,status FROM computers WHERE id=?").get(computerId);if(!c||c.status!=="online")return fail(res,409,"That computer is not available for guest booking.");}
   else{const available=db.prepare("SELECT c.id FROM computers c WHERE c.status='online' AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.computer_id=c.id AND r.status='confirmed' AND r.starts_at<? AND r.ends_at>?) ORDER BY c.name LIMIT 1").get(new Date(end).toISOString(),new Date(start).toISOString());if(!available)return fail(res,409,"No computers are available for that time.");computerId=available.id;}
   const starts=new Date(start).toISOString(),ends=new Date(end).toISOString();
+  const guestUserConflict=pass.user_id?db.prepare("SELECT id FROM reservations WHERE user_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(pass.user_id,ends,starts):null;if(guestUserConflict)return fail(res,409,"This guest already has a reservation during that time.");
   const conflict=db.prepare("SELECT id FROM reservations WHERE computer_id=? AND status='confirmed' AND starts_at<? AND ends_at>?").get(computerId,ends,starts);
   if(conflict)return fail(res,409,"That computer is already reserved during that time.");
   let userId=pass.user_id;if(!userId){const username="guest-"+crypto.randomUUID();const user=db.prepare("INSERT INTO users(username,display_name,notes) VALUES(?,?,?)").run(username,b.guestName.trim(),"Temporary guest account created from guest pass "+pass.id);userId=Number(user.lastInsertRowid);db.prepare("UPDATE guest_passes SET user_id=? WHERE id=?").run(userId,pass.id);}
@@ -71,7 +72,7 @@ async function route(req,res){
  if(p==="/api/guest-passes"&&m==="POST"){
   const b=await body(req),hours=Number(b.expiresInHours||24),limit=Number(b.maxBookings||1),guestName=text(b.guestName,80)?b.guestName.trim():"Guest";
   if(!Number.isInteger(hours)||hours<1||hours>168||!Number.isInteger(limit)||limit<1||limit>10)return fail(res,400,"Pass expiry must be 1–168 hours and booking limit 1–10.");
-  const code=crypto.randomBytes(6).toString("hex").toUpperCase(),hash=crypto.createHash("sha256").update(code).digest("hex"),expires=new Date(Date.now()+hours*60*60*1000).toISOString();
+  const code=crypto.randomBytes(16).toString("hex").toUpperCase(),hash=crypto.createHash("sha256").update(code).digest("hex"),expires=new Date(Date.now()+hours*60*60*1000).toISOString();
   const r=db.prepare("INSERT INTO guest_passes(code_hash,guest_name,expires_at,max_bookings) VALUES(?,?,?,?)").run(hash,guestName,expires,limit);
   audit(a.id,"guest_pass.create","Guest pass "+r.lastInsertRowid+" created");return send(res,201,{id:Number(r.lastInsertRowid),code,guestName,expiresAt:expires,maxBookings:limit});
  }
