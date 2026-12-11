@@ -314,6 +314,28 @@ test("ORBIT local admin MVP", async t => {
   });
 });
 
+test("server refuses remote binding without TLS", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-tls-guard-"));
+  const port = await freePort();
+  const child = spawn(process.execPath, [path.join(__dirname, "../src/server.js")], {
+    cwd: path.resolve(__dirname, ".."),
+    env: Object.assign({}, process.env, {
+      ORBIT_HOST: "0.0.0.0",
+      ORBIT_PORT: String(port),
+      ORBIT_DATA_DIR: temp,
+      ORBIT_TLS_KEY_FILE: "",
+      ORBIT_TLS_CERT_FILE: ""
+    }),
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  child.stderr.on("data", chunk => { output += chunk.toString(); });
+  const exitCode = await new Promise(resolve => child.once("exit", resolve));
+  assert.notEqual(exitCode, 0);
+  assert.match(output, /Remote network binding requires/);
+  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
+
 test.after(async () => {
   // On Windows, deleting the SQLite test directory before the child process
   // exits can fail with EPERM because the database file is still open.
