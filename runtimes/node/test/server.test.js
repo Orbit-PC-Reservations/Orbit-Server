@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
+const vm = require("node:vm");
 
 let child, baseUrl, dataDir, cookie, csrf;
 
@@ -28,6 +29,13 @@ async function api(route, options) {
   const data = await response.json();
   return { response, data };
 }
+
+test("admin dashboard inline scripts parse as JavaScript", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+  assert.ok(scripts.length > 0, "dashboard should contain an inline script");
+  for (const script of scripts) new vm.Script(script[1], { filename: "admin-dashboard.js" });
+});
 
 test("ORBIT local admin MVP", async t => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-test-"));
