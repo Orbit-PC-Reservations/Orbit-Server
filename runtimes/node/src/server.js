@@ -13,6 +13,22 @@ if(!LOOPBACK_HOSTS.includes(HOST)&&!hasPem&&!hasPfx)throw new Error("Remote netw
 if(!Number.isInteger(PORT)||PORT<1||PORT>65535)throw new Error("ORBIT_PORT must be between 1 and 65535.");
 const send=(res,status,data,headers={})=>{const body=JSON.stringify(data);res.writeHead(status,{"content-type":"application/json; charset=utf-8","content-length":Buffer.byteLength(body),"cache-control":"no-store","x-content-type-options":"nosniff",...headers});res.end(body);};
 const fail=(res,status,error)=>send(res,status,{error});
+const csvCell=value=>{const raw=value==null?"":String(value),safe=/^[=+@-]/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
+function sendCsv(res,filename,columns,rows){
+ const csv=String.fromCharCode(0xFEFF)+[columns,...rows.map(row=>columns.map(key=>row[key]))].map(row=>row.map(csvCell).join(",")).join("\r\n");
+ res.writeHead(200,{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="'+filename+'"',"content-length":Buffer.byteLength(csv),"cache-control":"no-store","x-content-type-options":"nosniff"});
+ res.end(csv);
+}
+function reportRange(url){
+ const parse=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;const time=Date.parse(value+"T00:00:00.000Z");return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value?time:null;};
+ const fromValue=url.searchParams.get("from"),toValue=url.searchParams.get("to");
+ const from=fromValue?parse(fromValue):Date.now()-30*24*60*60*1000;
+ const toDay=toValue?parse(toValue):Date.now();
+ if(from===null||toDay===null)return null;
+ const to=toDay+24*60*60*1000;
+ if(from>=to)return null;
+ return [new Date(from).toISOString(),new Date(to).toISOString()];
+}
 const body=req=>new Promise((resolve,reject)=>{let raw="";req.setEncoding("utf8");req.on("data",chunk=>{raw+=chunk;if(Buffer.byteLength(raw)>1048576)reject(Error("Request too large."));});req.on("end",()=>{if(!raw)return resolve({});try{resolve(JSON.parse(raw));}catch{reject(Error("Invalid JSON."));}});req.on("error",reject);});
 function cookie(req){for(const p of(req.headers.cookie||"").split(";")){const i=p.indexOf("=");if(i>=0&&p.slice(0,i).trim()===COOKIE)return decodeURIComponent(p.slice(i+1).trim());}return null;}
 function origin(req){if(!req.headers.origin)return true;try{return new URL(req.headers.origin).host===req.headers.host;}catch{return false;}}
@@ -214,6 +230,21 @@ async function route(req,res){
   return send(res,200,{ok:true});
  }
 
+ const reportMatch=p.match(/^\/api\/reports\/(reservations|sessions|activity)\.csv$/);
+ if(reportMatch&&m==="GET"){
+  const range=reportRange(u);if(!range)return fail(res,400,"Use a valid date range with from and to in YYYY-MM-DD format.");
+  const [from,to]=range;
+  if(reportMatch[1]==="reservations"){
+   const rows=db.prepare("SELECT r.id reservation_id,u.username,u.display_name,COALESCE(c.name,'Unassigned') computer,r.starts_at,r.ends_at,r.status,r.checked_in_at,r.no_show_at,r.notes FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN computers c ON c.id=r.computer_id WHERE datetime(r.starts_at)>=datetime(?) AND datetime(r.starts_at)<datetime(?) ORDER BY r.starts_at LIMIT 10000").all(from,to);
+   return sendCsv(res,"orbit-reservations.csv",["reservation_id","username","display_name","computer","starts_at","ends_at","status","checked_in_at","no_show_at","notes"],rows);
+  }
+  if(reportMatch[1]==="sessions"){
+   const rows=db.prepare("SELECT s.id session_id,u.username,u.display_name,c.name computer,s.started_at,s.ended_at,s.expires_at,s.status,CASE WHEN s.ended_at IS NULL THEN NULL ELSE ROUND((julianday(s.ended_at)-julianday(s.started_at))*1440,1) END duration_minutes FROM computer_sessions s JOIN users u ON u.id=s.user_id JOIN computers c ON c.id=s.computer_id WHERE datetime(s.started_at)>=datetime(?) AND datetime(s.started_at)<datetime(?) ORDER BY s.started_at LIMIT 10000").all(from,to);
+   return sendCsv(res,"orbit-sessions.csv",["session_id","username","display_name","computer","started_at","ended_at","expires_at","status","duration_minutes"],rows);
+  }
+  const rows=db.prepare("SELECT l.id event_id,COALESCE(a.username,'System') administrator,l.action,l.details,l.created_at FROM audit_log l LEFT JOIN admins a ON a.id=l.admin_id WHERE datetime(l.created_at)>=datetime(?) AND datetime(l.created_at)<datetime(?) ORDER BY l.created_at LIMIT 10000").all(from,to);
+  return sendCsv(res,"orbit-activity.csv",["event_id","administrator","action","details","created_at"],rows);
+ }
  if(m==="GET"&&p==="/api/dashboard")return send(res,200,{computers:db.prepare("SELECT COUNT(*) n FROM computers").get().n,onlineComputers:db.prepare("SELECT COUNT(*) n FROM computers WHERE status='online'").get().n,users:db.prepare("SELECT COUNT(*) n FROM users").get().n,activeSessions:db.prepare("SELECT COUNT(*) n FROM computer_sessions WHERE status='active'").get().n,upcomingReservations:db.prepare("SELECT COUNT(*) n FROM reservations WHERE status='confirmed' AND starts_at>=?").get(new Date().toISOString()).n});
  if(p==="/api/locations"&&m==="GET")return send(res,200,db.prepare("SELECT l.*,COUNT(DISTINCT r.id) room_count,COUNT(DISTINCT c.id) computer_count FROM locations l LEFT JOIN rooms r ON r.location_id=l.id LEFT JOIN computers c ON c.room_id=r.id GROUP BY l.id ORDER BY l.name").all());
  if(p==="/api/locations"&&m==="POST"){const b=await body(req);if(!text(b.name,100))return fail(res,400,"Location name is required.");const opening=b.openingTime||null,closing=b.closingTime||null;if((opening&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(opening))||(closing&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(closing)))return fail(res,400,"Opening and closing times must use HH:MM.");try{const r=db.prepare("INSERT INTO locations(name,address,opening_time,closing_time) VALUES(?,?,?,?)").run(b.name.trim(),text(b.address,250)?b.address.trim():null,opening,closing);audit(a.id,"location.create",b.name);return send(res,201,{id:Number(r.lastInsertRowid)});}catch(e){if(String(e.message).includes("UNIQUE"))return fail(res,409,"A location with that name already exists.");throw e;}}

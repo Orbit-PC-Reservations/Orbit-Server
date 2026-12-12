@@ -376,6 +376,27 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(oldHeartbeat.status, 401);
   });
 
+  await t.test("admin report exports provide reservation, session, and activity CSV files", async () => {
+    const range = "?from=2020-01-01&to=2035-01-01";
+    const reservations = await fetch(baseUrl + "/api/reports/reservations.csv" + range, { headers: { cookie } });
+    assert.equal(reservations.status, 200);
+    assert.match(reservations.headers.get("content-type"), /text\/csv/);
+    const reservationCsv = await reservations.text();
+    assert.match(reservationCsv, /"reservation_id","username"/);
+    assert.match(reservationCsv, /student1/);
+
+    const sessions = await fetch(baseUrl + "/api/reports/sessions.csv" + range, { headers: { cookie } });
+    assert.equal(sessions.status, 200);
+    assert.match(await sessions.text(), /"session_id","username"/);
+
+    const activity = await fetch(baseUrl + "/api/reports/activity.csv" + range, { headers: { cookie } });
+    assert.equal(activity.status, 200);
+    assert.match(await activity.text(), /"event_id","administrator","action"/);
+
+    const invalid = await api("/api/reports/reservations.csv?from=not-a-date");
+    assert.equal(invalid.response.status, 400);
+  });
+
   await t.test("unauthenticated requests are rejected", async () => {
     const response = await fetch(baseUrl + "/api/dashboard");
     assert.equal(response.status, 401);

@@ -19,10 +19,10 @@ jobs:
       - name: Check JavaScript syntax
         working-directory: runtimes/node
         run: npm run check
-      - name: Check Windows TLS scripts
+      - name: Check Windows operations scripts
         shell: pwsh
         run: |
-          $files = @('scripts/create-orbit-certificate.ps1', 'scripts/run-orbit-network.ps1')
+          $files = @('scripts/create-orbit-certificate.ps1', 'scripts/run-orbit-network.ps1', 'scripts/backup-orbit.ps1', 'scripts/restore-orbit.ps1')
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
