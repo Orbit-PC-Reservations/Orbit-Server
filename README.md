@@ -10,6 +10,8 @@ ORBIT is a Windows-first computer-management and reservation system for librarie
 
 ## Local-only setup
 
+For the easiest first installation on Windows, extract the repository and double-click `scripts\\setup-orbit.cmd`. It checks the Node.js version, verifies the server files and local port, creates the data folder, and starts ORBIT on this PC. Keep the terminal window open and visit `http://127.0.0.1:3000` to create the first administrator account. If Node.js is missing or too old, install Node.js 22.13 or newer from [nodejs.org](https://nodejs.org/) and run setup again.
+
 1. Extract the repository.
 2. Double-click scripts\run-orbit.cmd.
 3. Keep the terminal window open.
