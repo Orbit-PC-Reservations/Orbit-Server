@@ -6,7 +6,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node src/server.js",
-    "check": "node --check src/server.js && node --check src/database.js && node --check test/server.test.js",
+    "check": "node --check src/server.js && node --check src/database.js && node --check src/backup.js && node --check test/server.test.js && node --check test/backup.test.js",
     "test": "node --test"
   }
 }
