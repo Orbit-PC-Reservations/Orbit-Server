@@ -22,7 +22,7 @@ if ($LASTEXITCODE -ne 0) { throw "The selected backup failed its SQLite integrit
 
 try {
     $running = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop |
-        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf("runtimes\node\src\server.js", [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf("src\server.js", [StringComparison]::OrdinalIgnoreCase) -ge 0 }
 } catch {
     throw "Could not confirm whether the ORBIT server is stopped. Run this script from an elevated PowerShell window or stop the server and retry."
 }
@@ -46,7 +46,7 @@ if ($confirmation -cne "RESTORE ORBIT DATABASE") {
 }
 
 if (Test-Path -LiteralPath $liveDatabase) {
-    $safetyCopy = Join-Path $backupDirectory ("pre-restore-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".sqlite")
+    $safetyCopy = Join-Path $backupDirectory ("pre-restore-" + (Get-Date -Format "yyyyMMdd-HHmmss-fff") + ".sqlite")
     & $node.Source $backupScript backup $safetyCopy
     if ($LASTEXITCODE -ne 0) { throw "Could not create a safety backup. Restore was stopped." }
 }
