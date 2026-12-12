@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.3
         with:
-          ref: \${{ github.head_ref || github.ref }}
+          ref: ${{ github.head_ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 26
@@ -22,7 +22,7 @@ jobs:
       - name: Check Windows operations scripts
         shell: pwsh
         run: |
-          $files = @('scripts/create-orbit-certificate.ps1', 'scripts/run-orbit-network.ps1', 'scripts/backup-orbit.ps1')
+          $files = @('scripts/create-orbit-certificate.ps1', 'scripts/run-orbit-network.ps1', 'scripts/backup-orbit.ps1', 'scripts/restore-orbit.ps1')
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
