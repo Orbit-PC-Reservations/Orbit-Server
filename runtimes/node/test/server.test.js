@@ -382,16 +382,16 @@ test("ORBIT local admin MVP", async t => {
     assert.equal(reservations.status, 200);
     assert.match(reservations.headers.get("content-type"), /text\/csv/);
     const reservationCsv = await reservations.text();
-    assert.match(reservationCsv, /reservation_id,username/);
+    assert.match(reservationCsv, /"reservation_id","username"/);
     assert.match(reservationCsv, /student1/);
 
     const sessions = await fetch(baseUrl + "/api/reports/sessions.csv" + range, { headers: { cookie } });
     assert.equal(sessions.status, 200);
-    assert.match(await sessions.text(), /session_id,username/);
+    assert.match(await sessions.text(), /"session_id","username"/);
 
     const activity = await fetch(baseUrl + "/api/reports/activity.csv" + range, { headers: { cookie } });
     assert.equal(activity.status, 200);
-    assert.match(await activity.text(), /event_id,administrator,action/);
+    assert.match(await activity.text(), /"event_id","administrator","action"/);
 
     const invalid = await api("/api/reports/reservations.csv?from=not-a-date");
     assert.equal(invalid.response.status, 400);
