@@ -20,7 +20,7 @@ test("creates a consistent, integrity-checked SQLite backup", () => {
   live.close();
 
   try {
-    const result = createBackup(destination);
+    const result = createBackup(destination, data);
     assert.equal(result.integrity, "ok");
     assert.ok(result.bytes > 0);
     const copy = new DatabaseSync(destination, { readOnly: true });
@@ -30,7 +30,7 @@ test("creates a consistent, integrity-checked SQLite backup", () => {
       copy.close();
     }
     assert.equal(verifyDatabase(destination), true);
-    assert.throws(() => createBackup(destination), /already exists/);
+    assert.throws(() => createBackup(destination, data), /already exists/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -45,6 +45,19 @@ test("backup CLI reports a helpful error when no database exists", () => {
   try {
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /database not found/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("database verification CLI rejects a missing file", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-verify-cli-"));
+  const result = spawnSync(process.execPath, [path.join(__dirname, "../src/backup.js"), "verify", path.join(root, "missing.sqlite")], {
+    encoding: "utf8"
+  });
+  try {
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /not found/i);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
