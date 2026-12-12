@@ -114,6 +114,7 @@ Restore verifies the selected file, refuses to continue while it detects the ser
 - ORBIT user authentication from a paired workstation.
 - Reservation-bound workstation session start/end and server-checked expiry.
 - Public guest-pass booking foundation.
+- Reservation, session, and activity CSV exports from the administrator dashboard.
 - Verified database backup and guarded restore scripts.
 - Automated integration tests.
 
