@@ -9,7 +9,9 @@ function quoteSql(value) {
 }
 
 function verifyDatabase(filePath) {
-  const database = new DatabaseSync(filePath, { readOnly: true });
+  const target = path.resolve(filePath);
+  if (!fs.existsSync(target)) throw new Error("Database file not found: " + target);
+  const database = new DatabaseSync(target, { readOnly: true });
   try {
     const result = database.prepare("PRAGMA integrity_check").get();
     if (!result || result.integrity_check !== "ok") {
@@ -21,8 +23,8 @@ function verifyDatabase(filePath) {
   }
 }
 
-function createBackup(destination) {
-  const dataDirectory = process.env.ORBIT_DATA_DIR || path.resolve(process.cwd(), "data");
+function createBackup(destination, dataDirectoryOverride) {
+  const dataDirectory = dataDirectoryOverride || process.env.ORBIT_DATA_DIR || path.resolve(process.cwd(), "data");
   const source = path.join(dataDirectory, "orbit.sqlite");
   const target = path.resolve(destination);
 
@@ -47,14 +49,18 @@ function createBackup(destination) {
 
 if (require.main === module) {
   try {
-    const [command, destination] = process.argv.slice(2);
-    if (command !== "backup" || !destination) {
-      throw new Error("Usage: node src/backup.js backup <destination.sqlite>");
+    const [command, filePath] = process.argv.slice(2);
+    if (command === "verify" && filePath) {
+      verifyDatabase(filePath);
+      process.stdout.write(JSON.stringify({ file: path.resolve(filePath), integrity: "ok" }, null, 2) + "\n");
+    } else if (command === "backup" && filePath) {
+      const result = createBackup(filePath);
+      process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    } else {
+      throw new Error("Usage: node src/backup.js backup <destination.sqlite> | verify <database.sqlite>");
     }
-    const result = createBackup(destination);
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   } catch (error) {
-    process.stderr.write("ORBIT backup failed: " + error.message + "\n");
+    process.stderr.write("ORBIT database operation failed: " + error.message + "\n");
     process.exitCode = 1;
   }
 }
